@@ -12,6 +12,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey">
   <a href="../../actions/workflows/build.yml"><img alt="Build" src="https://github.com/diegoyleowu/VoiceBridge/actions/workflows/build.yml/badge.svg"></a>
+  <a href="https://github.com/jaywcjlove/awesome-mac#voice-to-text"><img alt="Featured in awesome-mac" src="https://img.shields.io/badge/featured%20in-awesome--mac-ff69b4?logo=apple&logoColor=white"></a>
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>

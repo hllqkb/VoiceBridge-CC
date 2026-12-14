@@ -11,6 +11,7 @@
   <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/diegoyleowu/VoiceBridge?color=0a8f6f"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey">
+  <a href="https://github.com/jaywcjlove/awesome-mac#voice-to-text"><img alt="Featured in awesome-mac" src="https://img.shields.io/badge/featured%20in-awesome--mac-ff69b4?logo=apple&logoColor=white"></a>
 </p>
 
 <p align="center">简体中文 · <a href="README.md">English</a></p>
