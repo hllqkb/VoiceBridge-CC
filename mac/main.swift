@@ -46,6 +46,13 @@ func address() -> String {
     }
     return fallback
 }
+let logURL=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VoiceBridge.log")
+func vlog(_ line:String){
+    let f=DateFormatter();f.dateFormat="HH:mm:ss.SSS"
+    let data=Data((f.string(from:Date())+" "+line+"\n").utf8)
+    if let h=try? FileHandle(forWritingTo:logURL){h.seekToEndOfFile();h.write(data);try? h.close()}
+    else{try? data.write(to:logURL)}
+}
 func json(_ obj:[String:Any])->Data {try! JSONSerialization.data(withJSONObject:obj)}
 /// API response with a machine-readable `code`/`arg`/`key` so the phone page can
 /// show the message in its own language; `message` is a Chinese fallback.
@@ -158,7 +165,7 @@ class Receiver:NSObject,NSApplicationDelegate {
         service.newConnectionHandler={c in
             c.start(queue:.main)
             DispatchQueue.main.asyncAfter(deadline:.now()+15){c.cancel()}
-            self.read(c,Data())
+            self.read(c,Data(),Date())
         }
         service.start(queue:.main)
     }
@@ -166,11 +173,11 @@ class Receiver:NSObject,NSApplicationDelegate {
         let header="HTTP/1.1 \(code) \(code==200 ? "OK":"Denied")\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         c.send(content:Data(header.utf8)+data,completion:.contentProcessed{_ in c.cancel()})
     }
-    func read(_ c:NWConnection,_ prior:Data){
+    func read(_ c:NWConnection,_ prior:Data,_ t0:Date){
         c.receive(minimumIncompleteLength:1,maximumLength:65536){ chunk,_,done,error in
             guard let chunk,error==nil,prior.count+chunk.count<=65536 else{c.cancel();return}
             let data=prior+chunk
-            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data);return}
+            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0);return}
             let lines=String(decoding:data[..<marker.lowerBound],as:UTF8.self).components(separatedBy:"\r\n")
             var h=[String:String]()
             for line in lines.dropFirst(){
@@ -193,9 +200,14 @@ class Receiver:NSObject,NSApplicationDelegate {
                   (h["origin"]==nil || h["origin"]==String(self.url.dropLast())),
                   let size=Int(h["content-length"] ?? ""),size>0,size<62000 else{self.reply(c,Data(),403);return}
             let body=data[marker.upperBound...]
-            if body.count<size{self.read(c,data);return}
+            if body.count<size{self.read(c,data,t0);return}
             guard let args=try? JSONDecoder().decode([String:String].self,from:Data(body.prefix(size))) else{self.reply(c,Data(),400);return}
-            self.reply(c,self.action(args))
+            let t1=Date()
+            let out=self.action(args)
+            if args["action"] != "status" {
+                vlog("\(args["action"] ?? "") chars=\(args["text"]?.count ?? 0) recv_ms=\(Int(t1.timeIntervalSince(t0)*1000)) act_ms=\(Int(Date().timeIntervalSince(t1)*1000)) -> \(String(decoding:out,as:UTF8.self).prefix(120))")
+            }
+            self.reply(c,out)
         }
     }
     func action(_ a:[String:String])->Data{

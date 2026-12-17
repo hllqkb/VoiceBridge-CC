@@ -117,10 +117,10 @@ async function check(){
 }
 async function perform(action){
  if(busy)return;
- const text=box.value;busy=true;refresh();
+ const text=box.value,t0=performance.now();busy=true;refresh();
  try{const id=Date.now()+'-'+Math.random();let r;
  for(let i=0;;i++){try{r=await call(action,{text,target:active,receipt,id});break}catch(e){if(e.message==='RESCAN'||i>=2)throw e;await new Promise(f=>setTimeout(f,300))}}
- show(r,false);
+ show(r,false);msg.textContent+=' · '+Math.round(performance.now()-t0)+'ms';
  if(r.ok){receipt=r.receipt||'';if(action==='paste'){last=text;if(box.value.startsWith(text))box.value=box.value.slice(text.length);previous=box.value;before='';schedule()}}
  }catch(e){lastReply=null;msg.textContent=S.lost;msg.dataset.auto='0'}
  finally{busy=false;refresh();check()}

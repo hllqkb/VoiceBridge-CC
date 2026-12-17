@@ -17,5 +17,5 @@ cp "$HERE/Mic.icns" "$APP/Contents/Resources/Mic.icns"
 cp "$ROOT/web/index.html" "$ROOT/web/mic.png" "$ROOT/web/desktop.json" "$APP/Contents/Resources/"
 
 # Ad-hoc signature (no paid Apple developer account needed).
-codesign --force --deep --sign - "$APP"
+codesign --force --deep --sign "${VB_SIGN_ID:--}" "$APP"
 echo "Built $APP"
