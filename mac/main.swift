@@ -12,6 +12,7 @@ import CoreImage
 // --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark,
 //                         --compact for the compact bar, --phones N for N connected phones)
 // --list-targets          print what the window switcher would list (counts only) and exit
+// --after-restart         set by the restart helper: wait a few seconds for the old copy to exit
 // --show-window           with --dryrun: open the window as the real app does (for tests)
 let launchArgs = CommandLine.arguments
 func argValue(_ name:String)->String? {
@@ -441,6 +442,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         applyChrome()
         connect()
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(environmentChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
+        DistributedNotificationCenter.default().addObserver(self,selector:#selector(shownBySecondLaunch),name:showWindowNote,object:nil)
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in
             guard let self else{return}
             if address() != self.ip || self.listener==nil || self.wsListener==nil || (self.tlsIdentity != nil && (self.tlsListener==nil || self.wssListener==nil)) {self.connect()}
@@ -489,6 +491,11 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         layer.add(turn,forKey:"spin")
     }
     @objc func restartFromMac(){restartApp("mac")}
+    /// Another copy was started and gave way to this one: show the window it was opened for.
+    @objc func shownBySecondLaunch(){
+        vlog("show window requested by a second launch")
+        if !dryRun {show()}
+    }
     /// Quits and starts the same app again with the same arguments. Pairing, settings and
     /// the Accessibility grant are untouched: same bundle, same signature, same defaults.
     func restartApp(_ source:String){
@@ -498,8 +505,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         var args=Array(CommandLine.arguments.dropFirst())
         // Asked from the phone, or with no window on screen: come back without opening one.
         let keepWindow=source=="mac" && window != nil && window.isVisible
-        args.removeAll{$0=="--quiet"}
+        args.removeAll{$0=="--quiet" || $0=="--after-restart"}
         if !keepWindow {args.append("--quiet")}
+        // Tells the new copy to wait a little for this one to let go of the instance lock.
+        args.append("--after-restart")
         let bundle=Bundle.main.bundleURL
         // -n: start this copy even if another copy of the app (other path, same id) is running.
         let launch = bundle.pathExtension=="app" ? ["/usr/bin/open","-n","-g",bundle.path,"--args"]+args : [CommandLine.arguments[0]]+args
@@ -1441,6 +1450,45 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 done(ok)
             }
         }
+    }
+}
+// ---- Single instance ------------------------------------------------------------
+// Only one copy may serve: a second one would bind the same ports next to the first
+// (address reuse allows that) and phones would talk to either at random. An exclusive
+// lock on a file, held for the life of the process, decides. It works across copies
+// of the app at different paths, which a scan for the bundle id would not tell apart.
+// A dry-run instance has its own lock per port so tests can run beside the real app.
+let showWindowNote = Notification.Name("io.github.diegoyleowu.VoiceBridge.show"+(dryRun ? ".dryrun.\(port)":""))
+let lockURL = dataDir.appendingPathComponent(dryRun ? "instance-\(port).lock":"instance.lock")
+var instanceLock:Int32 = -1
+func acquireInstanceLock(wait:Double)->Bool {
+    try? FileManager.default.createDirectory(at:dataDir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+    let fd=open(lockURL.path,O_CREAT|O_RDWR|O_CLOEXEC,0o600)
+    guard fd>=0 else{vlog("instance lock: cannot open the lock file, starting without it");return true}
+    let deadline=Date().addingTimeInterval(wait)
+    while flock(fd,LOCK_EX|LOCK_NB) != 0 {
+        if Date()>=deadline {close(fd);return false}
+        usleep(100_000)
+    }
+    // The pid is only there for whoever reads the file; the lock itself is what counts.
+    ftruncate(fd,0)
+    let text="\(ProcessInfo.processInfo.processIdentifier)\n"
+    _=text.withCString{write(fd,$0,strlen($0))}
+    instanceLock=fd
+    return true
+}
+if !rendering && !launchArgs.contains("--list-targets") {
+    // After a restart the old copy may still be on its way out; otherwise a short grace is enough.
+    if !acquireInstanceLock(wait:launchArgs.contains("--after-restart") ? 8:0.5) {
+        let holder=(try? String(contentsOf:lockURL,encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "?"
+        let quiet=launchArgs.contains("--quiet")
+        vlog("second launch refused: VoiceBridge is already running (pid \(holder)); this copy (pid \(ProcessInfo.processInfo.processIdentifier)) exits\(quiet ? "":" after asking it to show its window")")
+        if !quiet {
+            // Opening the app again is how people ask for its window, so pass that on.
+            DistributedNotificationCenter.default().postNotificationName(showWindowNote,object:nil,userInfo:nil,deliverImmediately:true)
+            usleep(300_000)
+        }
+        exit(0)
     }
 }
 let app=NSApplication.shared
