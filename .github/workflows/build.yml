@@ -18,6 +18,8 @@ jobs:
         run: |
           swiftc mac/EditPlan.swift mac/WindowState.swift mac/tests/main.swift -o "$RUNNER_TEMP/vb-tests"
           "$RUNNER_TEMP/vb-tests"
+          swiftc mac/TLS.swift mac/tests/tls/main.swift -o "$RUNNER_TEMP/vb-tls-tests"
+          "$RUNNER_TEMP/vb-tls-tests"
       - name: Build VoiceBridge.app (Apple Silicon and Intel)
         # No certificate in CI: the app gets an ad-hoc signature (see README, Download).
         run: |
