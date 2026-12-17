@@ -35,7 +35,9 @@
     "compact_waiting": "Waiting for a phone",
     "compact_no_ax": "Auto-paste is off",
     "menu_show_bar": "Show status bar",
-    "menu_auto_collapse": "Collapse the window after pairing"
+    "menu_auto_collapse": "Collapse the window after pairing",
+    "menu_restart": "Restart VoiceBridge",
+    "restart_tip": "Restart VoiceBridge (pairing and settings are kept)"
   },
   "zh": {
     "menu_pair": "手机扫码配对",
@@ -73,7 +75,9 @@
     "compact_waiting": "等待手机连接",
     "compact_no_ax": "自动粘贴未开启",
     "menu_show_bar": "显示状态条",
-    "menu_auto_collapse": "配对成功后自动收起窗口"
+    "menu_auto_collapse": "配对成功后自动收起窗口",
+    "menu_restart": "重启 VoiceBridge",
+    "restart_tip": "重启 VoiceBridge（配对和设置保留）"
   },
   "zh-TW": {
     "menu_pair": "手機掃碼配對",
@@ -111,7 +115,9 @@
     "compact_waiting": "等待手機連線",
     "compact_no_ax": "自動貼上未開啟",
     "menu_show_bar": "顯示狀態列",
-    "menu_auto_collapse": "配對成功後自動收合視窗"
+    "menu_auto_collapse": "配對成功後自動收合視窗",
+    "menu_restart": "重新啟動 VoiceBridge",
+    "restart_tip": "重新啟動 VoiceBridge（配對與設定保留）"
   },
   "es": {
     "menu_pair": "Vincular móvil",
