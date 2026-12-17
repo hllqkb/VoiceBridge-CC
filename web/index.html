@@ -87,7 +87,7 @@ sel.onchange=()=>{lang=sel.value;try{localStorage.setItem('lang',lang)}catch{}ap
 // ---- App ----------------------------------------------------------------------
 let key=location.hash.slice(1)||(()=>{try{return localStorage.getItem('key')||''}catch{return ''}})();
 if(location.hash){try{localStorage.setItem('key',key)}catch{}history.replaceState(null,'','/')}
-let active='',ready=false,busy=false,receipt='',last='',before='',previous='',online=false;
+let active='',ready=false,busy=false,receipt='',last='',before='',previous='',online=false,misses=0,composing=false,autoTimer=0;
 function refresh(){
  el('count').textContent=Array.from(box.value).length+S.unit;
  el('paste').disabled=busy||!online||!box.value.trim();
@@ -106,25 +106,30 @@ function show(r,auto){lastReply=r;msg.textContent=say(r);msg.dataset.auto=auto?'
 async function check(){
  if(busy)return;
  try{if(!key)throw Error('SCAN');
- const r=await call('status');if(busy)return;
+ const r=await call('status');misses=0;if(busy)return;
  if(active!==r.target)receipt='';
  active=r.target;ready=r.ready;online=true;state.className='ok';state.textContent=active||S.connected;
  if(!msg.textContent||msg.dataset.auto==='1')show(r,true);
- }catch(e){online=ready=false;state.className='';state.textContent=S.offline;lastReply=null;
+ }catch(e){if(e.message!=='SCAN'&&e.message!=='RESCAN'&&++misses<3){refresh();return}
+ online=ready=false;state.className='';state.textContent=S.offline;lastReply=null;
  msg.textContent=e.message==='SCAN'?S.scan:e.message==='RESCAN'?S.rescan:S.sameWifi;msg.dataset.auto='1'}
  refresh()
 }
 async function perform(action){
  if(busy)return;
  const text=box.value;busy=true;refresh();
- try{let r=await call(action,{text,target:active,receipt,id:Date.now()+'-'+Math.random()});
+ try{const id=Date.now()+'-'+Math.random();let r;
+ for(let i=0;;i++){try{r=await call(action,{text,target:active,receipt,id});break}catch(e){if(e.message==='RESCAN'||i>=2)throw e;await new Promise(f=>setTimeout(f,300))}}
  show(r,false);
- if(r.ok){receipt=r.receipt||'';if(action==='paste'){last=text;if(box.value===text)box.value='';previous=box.value;before=''}}
+ if(r.ok){receipt=r.receipt||'';if(action==='paste'){last=text;if(box.value.startsWith(text))box.value=box.value.slice(text.length);previous=box.value;before='';schedule()}}
  }catch(e){lastReply=null;msg.textContent=S.lost;msg.dataset.auto='0'}
  finally{busy=false;refresh();check()}
 }
 box.onbeforeinput=()=>{before=box.value};
-box.oninput=()=>{previous=before;refresh()};
+box.oninput=()=>{previous=before;refresh();schedule()};
+box.addEventListener('compositionstart',()=>{composing=true;clearTimeout(autoTimer)});
+box.addEventListener('compositionend',()=>{composing=false;schedule()});
+function schedule(){clearTimeout(autoTimer);if(composing||!box.value.trim())return;autoTimer=setTimeout(()=>{if(!composing&&box.value.trim()&&!busy&&online)perform('paste');else if(box.value.trim())schedule()},800)}
 function change(t){previous=box.value;box.value=t;box.focus();refresh()}
 el('undo').onclick=()=>change(previous);el('clear').onclick=()=>change('');
 el('restore').onclick=()=>change(last);
