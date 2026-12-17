@@ -238,7 +238,7 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  enter_no_ax:'电脑未开启辅助功能，没法按回车',enter_blocked:'电脑当前是 {arg}，不往这里按回车',copiedToo:'，文字已复制到电脑',
  phrTitle:'快捷短语',phrSub:'点一下：输入到电脑并回车。长按：放进输入框，不发送',add:'添加',phrNew:'新短语',phrUp:'上移',phrDown:'下移',phrDel:'删除',phrInserted:'已放进输入框',phraseDropped:'短语 15 秒内没能送达，已取消。',
  secTitle:'安全连接',secOn:'已通过 https 连接。可以在浏览器菜单里选添加到主屏幕',secOnApp:'已通过 https 连接，正以应用方式运行',secOff:'当前是普通连接。安装一次证书后，才能保持屏幕常亮、添加到主屏幕',secNone:'这台电脑没能启用 https，只能用普通连接',secWarn:'已通过 https 连接，但手机还没有信任证书，不能添加到主屏幕',secBtn:'去安装',
- awake:'保持屏幕常亮',awakeOn:'页面在前台并且已连接时，屏幕不会自动熄灭',awakeNeed:'需要先开启安全连接',awakeFail:'浏览器没有允许，可能是省电模式',awakeOff:'已关闭',
+ awake:'保持屏幕常亮',awakeOn:'页面在前台并且已连接时，屏幕不会自动熄灭',awakeNeed:'需要先开启安全连接',awakeFail:'浏览器没有允许，可能是省电模式',awakeOff:'打开后，页面在前台并且已连接时，屏幕不会自动熄灭',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
  autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
  connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
@@ -264,7 +264,7 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  enter_no_ax:'Accessibility is off on the computer, so Enter cannot be pressed',enter_blocked:'The computer is on {arg}; Enter is not pressed there',copiedToo:'; the text was copied to the computer',
  phrTitle:'Quick phrases',phrSub:'Tap: type on the computer and press Enter. Long press: put it in the input box without sending',add:'Add',phrNew:'New phrase',phrUp:'Move up',phrDown:'Move down',phrDel:'Delete',phrInserted:'Added to the input box',phraseDropped:'A phrase could not be delivered within 15 seconds and was cancelled.',
  secTitle:'Secure connection',secOn:'Connected over https. Use Add to Home screen in the browser menu to install',secOnApp:'Connected over https, running as an app',secOff:'This is a plain connection. Install the certificate once to keep the screen awake and add to the Home screen',secNone:'This computer could not turn on https; only the plain connection works',secWarn:'Connected over https, but the phone does not trust the certificate yet, so it cannot be added to the Home screen',secBtn:'Set up',
- awake:'Keep screen awake',awakeOn:'While this page is in front and connected, the screen stays on',awakeNeed:'Needs the secure connection first',awakeFail:'The browser refused, possibly because of battery saver',awakeOff:'Off',
+ awake:'Keep screen awake',awakeOn:'While this page is in front and connected, the screen stays on',awakeNeed:'Needs the secure connection first',awakeFail:'The browser refused, possibly because of battery saver',awakeOff:'When on, the screen stays on while this page is in front and connected',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
  autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
  connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
@@ -309,7 +309,8 @@ const saveQ=()=>LS.set('queue',Q);
 
 // ---- Secure-context extras: screen wake lock, service worker -----------------------
 // Both only exist when the page is opened over https with the local certificate trusted.
-let keepAwake=LS.get('awake',true),wakeLock=null,wlState='-',swState='-',capsNoted=false;
+// Keeping the screen awake is opt-in: off until the user turns it on in settings.
+let keepAwake=LS.get('awake',false),wakeLock=null,wlState='-',swState='-',capsNoted=false;
 const standalone=()=>{try{return matchMedia('(display-mode: standalone)').matches}catch{return false}};
 const caps=()=>({sec:window.isSecureContext?1:0,wl:'wakeLock' in navigator?1:0,wls:wlState,sw:swState,disp:standalone()?'standalone':'browser'});
 async function syncWake(){
