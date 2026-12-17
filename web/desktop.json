@@ -12,7 +12,12 @@
     "no_lan": "Connect to a Wi-Fi / local network first",
     "win_tip": "Click the target input box on the computer first, then use the mic on your phone keyboard",
     "btn_ax_off": "Enable auto-paste · Accessibility",
-    "btn_ax_on": "Auto-paste enabled"
+    "btn_ax_on": "Auto-paste enabled",
+    "row_net": "Connection",
+    "row_paste": "Auto-paste",
+    "state_on": "On",
+    "enable_ax": "Enable in Settings",
+    "how_title": "HOW TO USE"
   },
   "zh": {
     "menu_pair": "手机扫码配对",
@@ -27,7 +32,12 @@
     "no_lan": "请先连接 Wi-Fi 或局域网",
     "win_tip": "先点电脑上的目标输入框，再用手机键盘的麦克风说话",
     "btn_ax_off": "开启自动粘贴 · 辅助功能",
-    "btn_ax_on": "已开启自动粘贴"
+    "btn_ax_on": "已开启自动粘贴",
+    "row_net": "连接",
+    "row_paste": "自动粘贴",
+    "state_on": "已开启",
+    "enable_ax": "去系统设置开启",
+    "how_title": "使用方法"
   },
   "zh-TW": {
     "menu_pair": "手機掃碼配對",
@@ -42,7 +52,12 @@
     "no_lan": "請先連線到 Wi-Fi 或區域網路",
     "win_tip": "先點電腦上的目標輸入框，再用手機鍵盤的麥克風說話",
     "btn_ax_off": "開啟自動貼上 · 輔助使用",
-    "btn_ax_on": "已開啟自動貼上"
+    "btn_ax_on": "已開啟自動貼上",
+    "row_net": "連線",
+    "row_paste": "自動貼上",
+    "state_on": "已開啟",
+    "enable_ax": "前往系統設定開啟",
+    "how_title": "使用方法"
   },
   "es": {
     "menu_pair": "Vincular móvil",

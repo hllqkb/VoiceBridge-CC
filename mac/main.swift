@@ -241,7 +241,7 @@ class Receiver:NSObject,NSApplicationDelegate {
     let injectQ=DispatchQueue(label:"voicebridge.inject")
     // Dry-run stand-ins for the frontmost app, the Accessibility grant and the Mac text field.
     var fakeFront=Front(pid:4242,name:"DryRunApp",bid:"test.dryrun.app",win:1)
-    var fakeTrusted=true
+    var fakeTrusted = !launchArgs.contains("--untrusted")
     var dryField=""
 
     // ---- Environment ----
@@ -329,7 +329,7 @@ class Receiver:NSObject,NSApplicationDelegate {
             tray=item
         }
         if launchArgs.contains("--dark") {NSApp.appearance=NSAppearance(named:.darkAqua)}
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:620),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:612),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title="VoiceBridge";window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true
         window.isReleasedWhenClosed=false;window.center()
         connect()
@@ -365,15 +365,17 @@ class Receiver:NSObject,NSApplicationDelegate {
     }
 
     // ---- Pairing window ----
+    /// Four sections, top to bottom: heading, QR code, status (network and
+    /// auto-paste permission), and how to use it.
     func buildWindowContent(){
         let dark=NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         func rgb(_ light:UInt32,_ darkValue:UInt32)->NSColor {
             let v=dark ? darkValue:light
             return NSColor(srgbRed:CGFloat((v>>16)&255)/255,green:CGFloat((v>>8)&255)/255,blue:CGFloat(v&255)/255,alpha:1)
         }
-        let bg=rgb(0xFAF9F5,0x262624),ink=rgb(0x1F1E1D,0xF5F4EE),muted=rgb(0x73726C,0xA6A39A)
-        let accent=rgb(0xC96442,0xD97757),line=rgb(0xE8E6DC,0x3F3E3A),okGreen=rgb(0x5F8B5A,0x8DB588)
-        let W:CGFloat=420,H:CGFloat=620
+        let bg=rgb(0xF5F4EE,0x1F1E1D),surface=rgb(0xFDFCFA,0x2A2927),ink=rgb(0x1F1E1D,0xF5F4EE),muted=rgb(0x73726C,0xA6A39A),faint=rgb(0xA19E94,0x7C7A72)
+        let accent=rgb(0xC96442,0xD97757),line=rgb(0xE4E1D6,0x3D3C38),okGreen=rgb(0x5F8B5A,0x8DB588),warn=rgb(0xC08A2E,0xD4A650)
+        let W:CGFloat=420,H:CGFloat=612,inset:CGFloat=36
         let view=NSView(frame:NSRect(x:0,y:0,width:W,height:H))
         view.wantsLayer=true;view.layer?.backgroundColor=bg.cgColor
         window.backgroundColor=bg
@@ -383,23 +385,26 @@ class Receiver:NSObject,NSApplicationDelegate {
             if let d=base.fontDescriptor.withDesign(.serif),let f=NSFont(descriptor:d,size:size) {return f}
             return base
         }
-        @discardableResult func label(_ text:String,_ y:CGFloat,_ font:NSFont,_ color:NSColor,_ h:CGFloat=34,inset:CGFloat=36)->NSTextField {
-            let f=NSTextField(wrappingLabelWithString:text);f.alignment = .center
+        @discardableResult func label(_ text:String,in parent:NSView,_ frame:NSRect,_ font:NSFont,_ color:NSColor,_ align:NSTextAlignment = .center)->NSTextField {
+            let f=NSTextField(wrappingLabelWithString:text);f.alignment=align
             f.font=font;f.textColor=color;f.maximumNumberOfLines=2
-            f.frame=NSRect(x:inset,y:y,width:W-inset*2,height:h);view.addSubview(f)
+            f.frame=frame;parent.addSubview(f)
             return f
         }
-        label("VoiceBridge",H-74,serif(15,.medium),accent,22)
-        label(t("win_title","Scan with your phone"),H-112,serif(24,.semibold),ink,34)
-        label(t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),H-156,.systemFont(ofSize:13),muted,36)
-        let cardSize:CGFloat=252
-        let card=NSView(frame:NSRect(x:(W-cardSize)/2,y:H-156-16-cardSize,width:cardSize,height:cardSize))
-        card.wantsLayer=true
-        card.layer?.backgroundColor=NSColor.white.cgColor
-        card.layer?.cornerRadius=22
-        card.layer?.borderWidth=1;card.layer?.borderColor=line.cgColor
+        func box(_ frame:NSRect,_ fill:NSColor,radius:CGFloat)->NSView {
+            let v=NSView(frame:frame);v.wantsLayer=true
+            v.layer?.backgroundColor=fill.cgColor;v.layer?.cornerRadius=radius
+            v.layer?.borderWidth=1;v.layer?.borderColor=line.cgColor
+            view.addSubview(v);return v
+        }
+        // 1. Heading
+        label("VoiceBridge",in:view,NSRect(x:inset,y:H-68,width:W-inset*2,height:20),serif(14,.medium),accent)
+        label(t("win_title","Scan with your phone"),in:view,NSRect(x:inset,y:H-108,width:W-inset*2,height:34),serif(24,.semibold),ink)
+        label(t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),in:view,NSRect(x:inset,y:H-150,width:W-inset*2,height:36),.systemFont(ofSize:13),muted)
+        // 2. QR code
+        let cardSize:CGFloat=232
+        let card=box(NSRect(x:(W-cardSize)/2,y:H-164-cardSize,width:cardSize,height:cardSize),.white,radius:22)
         card.shadow={let s=NSShadow();s.shadowColor=NSColor.black.withAlphaComponent(dark ? 0.35:0.08);s.shadowBlurRadius=18;s.shadowOffset=NSSize(width:0,height:-6);return s}()
-        view.addSubview(card)
         let serving = !ip.isEmpty && listener?.state == .ready
         if serving {
             let f=CIFilter(name:"CIQRCodeGenerator")!
@@ -408,37 +413,43 @@ class Receiver:NSObject,NSApplicationDelegate {
             f.setValue(Data((url+"#"+secret).utf8),forKey:"inputMessage")
             f.setValue("M",forKey:"inputCorrectionLevel")
             let raw=f.outputImage!
-            let scale=floor((cardSize-40)/raw.extent.width)
+            let scale=floor((cardSize-36)/raw.extent.width)
             let ci=raw.transformed(by:CGAffineTransform(scaleX:scale,y:scale))
             let side=ci.extent.width
             let qr=NSImageView(frame:NSRect(x:(cardSize-side)/2,y:(cardSize-side)/2,width:side,height:side))
             qr.image=NSImage(cgImage:CIContext().createCGImage(ci,from:ci.extent)!,size:ci.extent.size)
             qr.imageScaling = .scaleNone;card.addSubview(qr)
         } else {
-            let f=NSTextField(wrappingLabelWithString:ip.isEmpty ? t("no_lan","Connect to Wi-Fi first"):t("starting","Starting, please wait…"))
-            f.alignment = .center;f.font = .systemFont(ofSize:14);f.textColor=NSColor(srgbRed:0.45,green:0.45,blue:0.42,alpha:1)
-            f.frame=NSRect(x:20,y:cardSize/2-22,width:cardSize-40,height:44);card.addSubview(f)
+            label(ip.isEmpty ? t("no_lan","Connect to Wi-Fi first"):t("starting","Starting, please wait…"),in:card,NSRect(x:20,y:cardSize/2-22,width:cardSize-40,height:44),.systemFont(ofSize:14),NSColor(srgbRed:0.45,green:0.45,blue:0.42,alpha:1))
         }
-        let statusY=card.frame.minY-40
-        let status=label(serving ? t("ready","Ready · {ip}").replacingOccurrences(of:"{ip}",with:ip):" ",statusY,.monospacedDigitSystemFont(ofSize:12,weight:.medium),serving ? okGreen:muted,20)
-        _=status
-        label(t("win_tip","Click the target input box on the computer first, then use the mic on your phone keyboard"),statusY-46,.systemFont(ofSize:13),muted,36)
+        // 3. Status: two labelled rows in one group
+        let rowH:CGFloat=46
+        let group=box(NSRect(x:inset,y:card.frame.minY-22-rowH*2,width:W-inset*2,height:rowH*2),surface,radius:16)
+        let divider=NSView(frame:NSRect(x:16,y:rowH,width:group.frame.width-16,height:1))
+        divider.wantsLayer=true;divider.layer?.backgroundColor=line.cgColor;group.addSubview(divider)
+        let half=(group.frame.width-32)/2
+        func row(_ index:Int,_ name:String,_ value:String,_ color:NSColor){
+            let y=(index==0 ? rowH:0)+13
+            label(name,in:group,NSRect(x:16,y:y,width:half-20,height:20),.systemFont(ofSize:13.5,weight:.medium),ink,.left)
+            if !value.isEmpty {label(value,in:group,NSRect(x:16+half-60,y:y,width:half+60,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),color,.right)}
+        }
+        row(0,t("row_net","Connection"),serving ? t("ready","Ready · {ip}").replacingOccurrences(of:"{ip}",with:ip):(ip.isEmpty ? t("no_lan","Connect to Wi-Fi first"):t("starting","Starting, please wait…")),serving ? okGreen:warn)
         let isTrusted=trusted(); lastTrusted=isTrusted
-        let b=NSButton(title:"",target:self,action:#selector(permission))
-        b.isBordered=false;b.wantsLayer=true
-        b.frame=NSRect(x:56,y:44,width:W-112,height:44)
-        b.layer?.cornerRadius=14
-        let title=isTrusted ? t("btn_ax_on","Auto-paste enabled"):t("btn_ax_off","Enable auto-paste · Accessibility")
-        if isTrusted {
-            b.layer?.backgroundColor=NSColor.clear.cgColor
-            b.layer?.borderWidth=1;b.layer?.borderColor=line.cgColor
-        } else {
-            b.layer?.backgroundColor=accent.cgColor
+        row(1,t("row_paste","Auto-paste"),isTrusted ? t("state_on","On"):"",okGreen)
+        if !isTrusted {
+            let b=NSButton(title:"",target:self,action:#selector(permission))
+            b.isBordered=false;b.wantsLayer=true
+            b.frame=NSRect(x:group.frame.width-16-132,y:8,width:132,height:30)
+            b.layer?.cornerRadius=15;b.layer?.backgroundColor=accent.cgColor
+            let para=NSMutableParagraphStyle();para.alignment = .center
+            b.attributedTitle=NSAttributedString(string:t("enable_ax","Enable in Settings"),attributes:[.foregroundColor:NSColor.white,.font:NSFont.systemFont(ofSize:12.5,weight:.medium),.paragraphStyle:para])
+            group.addSubview(b)
         }
-        let para=NSMutableParagraphStyle();para.alignment = .center
-        b.attributedTitle=NSAttributedString(string:title,attributes:[.foregroundColor:isTrusted ? muted:NSColor.white,.font:NSFont.systemFont(ofSize:14,weight:.medium),.paragraphStyle:para])
-        view.addSubview(b)
-        label("v"+appVersion,16,.systemFont(ofSize:10),muted.withAlphaComponent(0.7),14)
+        // 4. How to use
+        let tipTop=group.frame.minY-22
+        label(t("how_title","HOW TO USE"),in:view,NSRect(x:inset+4,y:tipTop-16,width:W-inset*2-8,height:16),.systemFont(ofSize:11,weight:.medium),faint,.left)
+        label(t("win_tip","Click the target input box on the computer first, then use the mic on your phone keyboard"),in:view,NSRect(x:inset+4,y:tipTop-16-6-36,width:W-inset*2-8,height:36),.systemFont(ofSize:13),muted,.left)
+        label("v"+appVersion,in:view,NSRect(x:inset,y:14,width:W-inset*2,height:14),.systemFont(ofSize:10),faint)
     }
     @objc func show(){
         buildWindowContent()
