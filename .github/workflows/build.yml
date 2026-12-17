@@ -14,14 +14,25 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build VoiceBridge.app
+      - name: Unit tests
         run: |
-          bash mac/build.sh "${GITHUB_REF_NAME}"
-          cd dist && ditto -c -k --keepParent VoiceBridge.app VoiceBridge-macos.zip
+          swiftc mac/EditPlan.swift mac/WindowState.swift mac/tests/main.swift -o "$RUNNER_TEMP/vb-tests"
+          "$RUNNER_TEMP/vb-tests"
+      - name: Build VoiceBridge.app (Apple Silicon and Intel)
+        # No certificate in CI: the app gets an ad-hoc signature (see README, Download).
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) VERSION="${GITHUB_REF_NAME#v}" ;;
+            *) VERSION="0.0.0-dev.${GITHUB_SHA::7}" ;;
+          esac
+          VB_UNIVERSAL=1 bash mac/build.sh "$VERSION"
+          lipo -archs dist/VoiceBridge.app/Contents/MacOS/VoiceBridge
+          codesign --verify --deep --strict dist/VoiceBridge.app
+          cd dist && ditto -c -k --keepParent VoiceBridge.app "VoiceBridge-CC-${VERSION}-macos.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: VoiceBridge-macos
-          path: dist/VoiceBridge-macos.zip
+          path: dist/VoiceBridge-CC-*-macos.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -36,3 +47,10 @@ jobs:
         with:
           generate_release_notes: true
           files: artifacts/*.zip
+          body: |
+            macOS 12 or later, Apple Silicon and Intel. Download the zip, unzip, drag VoiceBridge.app into Applications.
+
+            The app has no Apple notarization (ad-hoc signature only), so the first launch is blocked once. Either run
+            `xattr -dr com.apple.quarantine /Applications/VoiceBridge.app`, or open it, then go to System Settings > Privacy & Security and click Open Anyway.
+            Then turn VoiceBridge on under Privacy & Security > Accessibility. Phone and Mac must be on the same Wi-Fi.
+            Full steps (Chinese): https://github.com/hllqkb/VoiceBridge-CC#下载安装

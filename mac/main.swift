@@ -8,7 +8,9 @@ import CoreImage
 // --dryrun                never touch the clipboard or post key events; log the exact
 //                         sequences instead and simulate the frontmost app (for tests)
 // --log PATH              log file (default ~/Library/Logs/VoiceBridge.log)
-// --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark)
+// --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark,
+//                         --compact for the compact bar, --phones N for N connected phones)
+// --show-window           with --dryrun: open the window as the real app does (for tests)
 let launchArgs = CommandLine.arguments
 func argValue(_ name:String)->String? {
     guard let i=launchArgs.firstIndex(of:name), i+1<launchArgs.count else{return nil}
@@ -220,6 +222,13 @@ typealias Reply=([String:Any])->Void
 // The dry-run instance keeps its own key and code so tests never touch the real pairing.
 let pairKeyName = dryRun ? "pair-dryrun":"pair"
 let pairCodeName = dryRun ? "pairCode-dryrun":"pairCode"
+// Window preferences, also kept apart for the dry-run instance.
+let compactKey = dryRun ? "winCompact-dryrun":"winCompact"
+let topLeftKey = dryRun ? "winTopLeft-dryrun":"winTopLeft"
+let autoCollapseKey = dryRun ? "autoCollapse-dryrun":"autoCollapse"
+let fullSize = NSSize(width:420,height:752)
+let compactSize = NSSize(width:320,height:48)
+let rendering = argValue("--render-window") != nil
 let pairMaxFails = 5
 let pairLockSeconds:Double = dryRun ? (Double(argValue("--lockout-seconds") ?? "") ?? 60):60
 func newPairCode()->String {String(format:"%06d",Int.random(in:0..<1_000_000))}
@@ -232,7 +241,7 @@ func constantTimeEqual(_ given:String,_ secret:String)->Bool {
     return diff==0
 }
 
-class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
+class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     var tray:NSStatusItem?
     var window:NSWindow!
     var listener:NWListener?
@@ -248,7 +257,16 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
     var fakeArmed=true
     var linkItem:NSMenuItem?
     var codeItem:NSMenuItem?
+    var autoCollapseItem:NSMenuItem?
     var lastTrusted=false
+    // Window mode: the full pairing window, or a one-line bar with the connection state.
+    var compact = rendering ? launchArgs.contains("--compact"):defaults.bool(forKey:compactKey)
+    /// Set when the full window is opened with no phone connected; the first phone then collapses it.
+    var collapseArmed=false
+    var collapseWork:DispatchWorkItem?
+    var autoCollapse:Bool {defaults.object(forKey:autoCollapseKey)==nil ? true:defaults.bool(forKey:autoCollapseKey)}
+    /// Phones on the live channel. Rendered previews can pretend with --phones N.
+    var phones:Int {rendering ? (Int(argValue("--phones") ?? "") ?? 0):clients.values.filter{$0.authed}.count}
     let blocked:Set<String>=["com.apple.finder","io.github.diegoyleowu.VoiceBridge","com.apple.systempreferences","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
     var url:String {"http://"+ip+":\(port)/"}
     // Session state (main thread).
@@ -326,7 +344,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
         let tr=trusted()
         if tr != lastTrusted {
             lastTrusted=tr;rev+=1
-            if window != nil,window.isVisible {show()}
+            refreshWindow()
         }
         if rev==before {rev+=1}
         broadcast()
@@ -348,6 +366,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
             linkItem=menu.addItem(withTitle:"",action:#selector(copyLink(_:)),keyEquivalent:"");linkItem?.target=self
             codeItem=menu.addItem(withTitle:"",action:#selector(copyCode(_:)),keyEquivalent:"");codeItem?.target=self
             menu.addItem(.separator())
+            menu.addItem(withTitle:t("menu_show_bar","Show status bar"),action:#selector(showBar),keyEquivalent:"").target=self
+            autoCollapseItem=menu.addItem(withTitle:t("menu_auto_collapse","Collapse the window after pairing"),action:#selector(toggleAutoCollapse),keyEquivalent:"")
+            autoCollapseItem?.target=self
+            menu.addItem(.separator())
             for (name,action) in [
                 (t("menu_ax","Enable Accessibility"),#selector(permission)),
                 (t("menu_reset","Reset pairing"),#selector(reset)),
@@ -359,15 +381,22 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
             tray=item
         }
         if launchArgs.contains("--dark") {NSApp.appearance=NSAppearance(named:.darkAqua)}
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:752),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+        let size=compact ? compactSize:fullSize
+        window=NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title="VoiceBridge";window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true
-        window.isReleasedWhenClosed=false;window.center()
+        window.isReleasedWhenClosed=false;window.isMovableByWindowBackground=true
+        window.center()
+        let saved=defaults.string(forKey:topLeftKey).map{NSPointFromString($0)}
+        if !rendering,let top=usableTopLeft(saved,size:window.frame.size,screens:NSScreen.screens.map{$0.visibleFrame}) {window.setFrameTopLeftPoint(top)}
+        window.delegate=self
+        applyChrome()
         connect()
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(environmentChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in
             guard let self else{return}
             if address() != self.ip || self.listener==nil || self.wsListener==nil {self.connect()}
-            if self.window.isVisible {self.armedUntil=Date().addingTimeInterval(600)}
+            // The code is only on screen in the full window, so only that keeps pairing open.
+            if self.window.isVisible && !self.compact {self.armedUntil=Date().addingTimeInterval(600)}
             // Cheap periodic re-check: Accessibility grant, focused window, idle session.
             if self.trusted() != self.lastTrusted || (self.cur != nil && self.staleReason(self.cur!,self.front()) != nil) {self.environmentChanged()}
             for c in self.clients.values where Date().timeIntervalSince(c.lastSeen)>45 {self.drop(c,"silent for 45s")}
@@ -380,9 +409,9 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
                 try? rep.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path))
                 exit(0)
             }
-        } else if !launchArgs.contains("--quiet") && !dryRun {show()}
+        } else if !launchArgs.contains("--quiet") && (!dryRun || launchArgs.contains("--show-window")) {present()}
     }
-    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {show();return true}
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {present();return true}
     @objc func quit(){NSApp.terminate(nil)}
     /// New key and new code: every paired phone has to pair again.
     func resetPairing(){
@@ -398,6 +427,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
         let serving = !ip.isEmpty
         linkItem?.title=t("menu_copy_link","Copy link")+"   "+(serving ? url:"-");linkItem?.isEnabled=serving
         codeItem?.title=t("menu_copy_code","Copy pairing code")+"   "+spaced(code);codeItem?.isEnabled=serving
+        autoCollapseItem?.state=autoCollapse ? .on:.off
     }
     func copyToClipboard(_ text:String,_ sender:Any?){
         let pb=NSPasteboard.general;pb.clearContents();pb.setString(text,forType:.string)
@@ -445,6 +475,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
     /// Four sections, top to bottom: heading, QR code, status (network and
     /// auto-paste permission), and how to use it.
     func buildWindowContent(){
+        if compact {buildCompactContent();return}
         let dark=NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         func rgb(_ light:UInt32,_ darkValue:UInt32)->NSColor {
             let v=dark ? darkValue:light
@@ -546,11 +577,107 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
         label(t("how_title","HOW TO USE"),in:view,NSRect(x:inset+4,y:tipTop-16,width:W-inset*2-8,height:16),.systemFont(ofSize:11,weight:.medium),faint,.left)
         label(t("win_tip","Click the target input box on the computer first, then use the mic on your phone keyboard"),in:view,NSRect(x:inset+4,y:tipTop-16-6-36,width:W-inset*2-8,height:36),.systemFont(ofSize:13),muted,.left)
         label("v"+appVersion,in:view,NSRect(x:inset,y:14,width:W-inset*2,height:14),.systemFont(ofSize:10),faint)
+        // Top right, level with the window buttons: shrink to the one-line bar.
+        let shrinkTitle=t("collapse","Compact")
+        let shrinkW=max(56,ceil((shrinkTitle as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12.5,weight:.medium)]).width)+28)
+        let shrink=pill(shrinkTitle,#selector(collapse),NSRect(x:W-14-shrinkW,y:H-8-24,width:shrinkW,height:24),filled:false)
+        shrink.toolTip=t("collapse_tip","Shrink to a one-line status bar");view.addSubview(shrink)
     }
-    @objc func show(){
-        armedUntil=Date().addingTimeInterval(600)
+    /// One line: a coloured dot with the connection state, Expand, and Hide.
+    func buildCompactContent(){
+        let dark=NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        func rgb(_ light:UInt32,_ darkValue:UInt32)->NSColor {
+            let v=dark ? darkValue:light
+            return NSColor(srgbRed:CGFloat((v>>16)&255)/255,green:CGFloat((v>>8)&255)/255,blue:CGFloat(v&255)/255,alpha:1)
+        }
+        let bg=rgb(0xF5F4EE,0x1F1E1D),ink=rgb(0x1F1E1D,0xF5F4EE),muted=rgb(0x73726C,0xA6A39A),faint=rgb(0xA19E94,0x7C7A72)
+        let line=rgb(0xE4E1D6,0x3D3C38),okGreen=rgb(0x5F8B5A,0x8DB588),warn=rgb(0xC08A2E,0xD4A650)
+        let W=compactSize.width,H=compactSize.height
+        let view=NSView(frame:NSRect(x:0,y:0,width:W,height:H))
+        view.wantsLayer=true;view.layer?.backgroundColor=bg.cgColor
+        window.backgroundColor=bg;window.contentView=view
+        let serving = !ip.isEmpty && listener?.state == .ready
+        let st=compactStatus(hasLan:!ip.isEmpty,serving:serving || rendering,trusted:trusted(),phones:phones)
+        let dot=NSView(frame:NSRect(x:18,y:H/2-4,width:8,height:8))
+        dot.wantsLayer=true;dot.layer?.cornerRadius=4
+        dot.layer?.backgroundColor=(st.tone == .ok ? okGreen:(st.tone == .warn ? warn:faint)).cgColor
+        view.addSubview(dot)
+        let expandTitle=t("expand","Expand")
+        let expandW=max(56,ceil((expandTitle as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12.5,weight:.medium)]).width)+28)
+        let text=t(st.key,st.fallback).replacingOccurrences(of:"{n}",with:"\(phones)")
+        let label=NSTextField(labelWithString:text)
+        label.font = .systemFont(ofSize:13,weight:.medium);label.textColor=ink;label.lineBreakMode = .byTruncatingTail
+        label.frame=NSRect(x:34,y:H/2-9,width:W-34-14-26-6-expandW-8,height:18);view.addSubview(label)
+        if st.key=="compact_no_ax" {label.toolTip=t("enable_ax","Enable in Settings")}
+        let para=NSMutableParagraphStyle();para.alignment = .center
+        let expand=NSButton(title:"",target:self,action:#selector(expand))
+        expand.isBordered=false;expand.wantsLayer=true;expand.frame=NSRect(x:W-14-26-6-expandW,y:H/2-12,width:expandW,height:24)
+        expand.layer?.cornerRadius=12;expand.layer?.borderWidth=1;expand.layer?.borderColor=line.cgColor
+        expand.attributedTitle=NSAttributedString(string:t("expand","Expand"),attributes:[.foregroundColor:muted,.font:NSFont.systemFont(ofSize:12.5,weight:.medium),.paragraphStyle:para])
+        expand.toolTip=t("expand_tip","Show the QR code and pairing code");view.addSubview(expand)
+        let hide=NSButton(title:"",target:self,action:#selector(hideWindow))
+        hide.isBordered=false;hide.frame=NSRect(x:W-14-26,y:H/2-13,width:26,height:26)
+        hide.image=NSImage(systemSymbolName:"xmark",accessibilityDescription:t("hide_tip","Hide to the menu bar"))
+        hide.contentTintColor=faint;hide.imagePosition = .imageOnly;hide.toolTip=t("hide_tip","Hide to the menu bar")
+        view.addSubview(hide)
+    }
+    /// Size and title-bar buttons for the current mode, keeping the top-left corner in place.
+    func applyChrome(){
+        let size=compact ? compactSize:fullSize
+        let top=NSPoint(x:window.frame.minX,y:window.frame.maxY)
+        window.setContentSize(size)
+        window.setFrameTopLeftPoint(top)
+        if !rendering {defaults.set(NSStringFromPoint(top),forKey:topLeftKey)}
+        // The compact bar has its own Expand and Hide; the title bar buttons would crowd it.
+        for kind in [NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton] {window.standardWindowButton(kind)?.isHidden=compact}
+    }
+    func setCompact(_ on:Bool,_ why:String){
+        collapseWork?.cancel();collapseWork=nil
+        if !on {collapseArmed = phones==0}
+        guard on != compact else{return}
+        compact=on;defaults.set(on,forKey:compactKey)
+        if on {collapseArmed=false}
+        vlog("window \(on ? "compact":"full") (\(why))")
+        applyChrome();buildWindowContent()
+    }
+    /// Shows the window in whatever mode it was left in.
+    func present(){
+        if !compact {armedUntil=Date().addingTimeInterval(600);collapseArmed = phones==0}
         buildWindowContent()
         window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
+    }
+    /// Menu "Pair phone": the full window, since the QR code and pairing code are what you need.
+    @objc func show(){setCompact(false,"pair");present()}
+    @objc func showBar(){setCompact(true,"menu");present()}
+    @objc func collapse(){setCompact(true,"button")}
+    @objc func expand(){setCompact(false,"button");armedUntil=Date().addingTimeInterval(600)}
+    @objc func hideWindow(){window.orderOut(nil);vlog("window hidden")}
+    @objc func toggleAutoCollapse(){
+        defaults.set(!autoCollapse,forKey:autoCollapseKey)
+        vlog("setting autoCollapse=\(autoCollapse)")
+    }
+    /// Redraws a window that is on screen (or in the Dock) without bringing it forward.
+    func refreshWindow(){
+        guard window != nil,window.isVisible || window.isMiniaturized else{return}
+        buildWindowContent()
+    }
+    func phonesChanged(from before:Int){
+        let now=phones
+        guard now != before else{return}
+        if compact {refreshWindow()}
+        guard shouldAutoCollapse(enabled:autoCollapse,armed:collapseArmed,visible:window != nil && window.isVisible,compact:compact,phonesBefore:before,phonesAfter:now) else{return}
+        // A short pause so the user sees the pairing went through before the window shrinks.
+        collapseWork?.cancel()
+        let work=DispatchWorkItem{ [weak self] in
+            guard let self,self.phones>0,!self.compact,self.window.isVisible else{return}
+            self.setCompact(true,"phone paired")
+        }
+        collapseWork=work
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.5,execute:work)
+    }
+    func windowDidMove(_ notification:Notification){
+        guard !rendering else{return}
+        defaults.set(NSStringFromPoint(NSPoint(x:window.frame.minX,y:window.frame.maxY)),forKey:topLeftKey)
     }
 
     // ---- Listeners ----
@@ -572,7 +699,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
             vlog("listener \(state)")
             guard let self, self.listener === service else{return}
             if case .failed=state{self.listener=nil}
-            if self.window.isVisible {self.show()}
+            self.refreshWindow()
         }
         service.newConnectionHandler={c in
             c.start(queue:.main)
@@ -649,7 +776,9 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
     func drop(_ cl:Client,_ why:String){
         guard !cl.gone else{return}
         cl.gone=true
+        let before=phones
         clients.removeValue(forKey:ObjectIdentifier(cl))
+        phonesChanged(from:before)
         vlog("ws#\(cl.n) closed: \(why) lifetime_s=\(Int(Date().timeIntervalSince(cl.opened))) msgs=\(cl.messages) idle_ms=\(Int(Date().timeIntervalSince(cl.lastSeen)*1000)) authed=\(cl.authed)")
         cl.conn.cancel()
     }
@@ -690,7 +819,9 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.2){ [weak self] in self?.drop(cl,"bad pairing key")}
                 return
             }
+            let before=phones
             cl.authed=true
+            phonesChanged(from:before)
         }
         handle(m){ [weak self,weak cl] out in
             guard let self,let cl else{return}
@@ -866,10 +997,42 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
                        "keys=\(plan.keyCount) left=\(plan.suffix) del=\(plan.delete) ins=\(plan.insert.count)")
             }
         case "enter":
-            guard let s=cur,(m["sid"] as? String)==s.sid,ready,let f else{finish(["code":"expired","hist":ended]);return}
-            run([.keys(keyReturn,1,"return")],plan:nil,pid:f.pid,sid:s.sid,expect:s.text){ok in
+            // Enter always goes to the frontmost app, session or not. Optional `text` is the
+            // phone's draft: it is pasted first, then Return. Only two cases press nothing:
+            // no Accessibility grant, or a blocked app (Finder, System Settings, login window...).
+            let raw=m["text"] as? String ?? ""
+            guard raw.utf8.count<=48000 else{finish(["code":"split_text"]);return}
+            let text=normalizeNewlines(raw)
+            guard ready,let f else{
+                var out:[String:Any]=["code":tr ? "enter_blocked":"enter_no_ax","arg":f?.name ?? ""]
+                if !text.isEmpty {
+                    // Same as a paste that cannot be typed: the draft waits on the clipboard.
+                    if dryRun {vlog("DRY clipboard only: \(quoted(text))")}
+                    else if !clipboard.put(text,transient:false) {finish(["code":"clipboard_busy"]);return}
+                    ended.append(["sid":"\(boot)-c\(counter)","app":f?.name ?? "","text":text,"reason":"copied","t":nowMs(),"end":nowMs()])
+                    counter+=1;rev+=1
+                    out["copied"]=true;out["hist"]=ended
+                }
+                finish(out,"chars=\(text.count)");return
+            }
+            if !text.isEmpty && cur==nil {
+                counter+=1
+                cur=Session(sid:"\(boot)-\(counter)",pid:f.pid,app:f.name,text:"",v:0,t:nowMs(),last:Date(),axWindow:focusedWindow(f.pid),fakeWindow:f.win)
+                dryField=""
+                vlog("session \(cur!.sid) opened app=\(f.name) pid=\(f.pid) (enter with draft)")
+            }
+            var list=[Step]()
+            var plan:EditPlan?
+            if !text.isEmpty {
+                cur!.text+=text;cur!.v+=1;cur!.last=Date();rev+=1
+                list.append(.paste(text));plan=EditPlan(suffix:0,delete:0,insert:text)
+            }
+            list.append(.keys(keyReturn,1,"return"))
+            let sid=cur?.sid ?? "none",expect=cur?.text ?? ""
+            run(list,plan:plan,pid:f.pid,sid:sid,expect:expect){ok in
                 if ok {self.closeSession("entered")}
-                finish(ok ? ["ok":true,"code":"enter_pressed","hist":self.ended]:["code":"interrupted"])
+                finish(ok ? ["ok":true,"code":"enter_pressed","arg":f.name,"hist":self.ended]:["code":"interrupted","arg":f.name],
+                       "chars=\(text.count) session=\(sid)")
             }
         default:
             finish(["code":"bad_action"])

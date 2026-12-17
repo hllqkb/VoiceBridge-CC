@@ -1,5 +1,5 @@
-// Unit tests for EditPlan.swift.
-// Run: swiftc mac/EditPlan.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
+// Unit tests for EditPlan.swift and WindowState.swift.
+// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
 import Foundation
 
 var failures = 0
@@ -97,6 +97,33 @@ for _ in 0..<fuzzRuns {
     }
 }
 if fuzzFailures == 0 { passed += 1; print("ok   fuzz: \(fuzzRuns) random round trips") } else { failures += 1 }
+
+// ---- WindowState.swift ----
+func expect(_ name: String, _ ok: Bool) {
+    if ok { passed += 1; print("ok   \(name)") } else { failures += 1; print("FAIL \(name)") }
+}
+expect("status: no network wins", compactStatus(hasLan: false, serving: false, trusted: false, phones: 2).key == "no_lan")
+expect("status: starting", compactStatus(hasLan: true, serving: false, trusted: true, phones: 0).key == "starting")
+expect("status: no accessibility beats phones", compactStatus(hasLan: true, serving: true, trusted: false, phones: 1).tone == .warn)
+expect("status: one phone", compactStatus(hasLan: true, serving: true, trusted: true, phones: 1) == CompactStatus(key: "compact_phone", fallback: "Phone connected", tone: .ok))
+expect("status: two phones", compactStatus(hasLan: true, serving: true, trusted: true, phones: 2).key == "compact_phones")
+expect("status: waiting", compactStatus(hasLan: true, serving: true, trusted: true, phones: 0).tone == .idle)
+
+expect("collapse: first phone after opening", shouldAutoCollapse(enabled: true, armed: true, visible: true, compact: false, phonesBefore: 0, phonesAfter: 1))
+expect("collapse: not when switched off", !shouldAutoCollapse(enabled: false, armed: true, visible: true, compact: false, phonesBefore: 0, phonesAfter: 1))
+expect("collapse: not when opened with a phone already there", !shouldAutoCollapse(enabled: true, armed: false, visible: true, compact: false, phonesBefore: 0, phonesAfter: 1))
+expect("collapse: not for a second phone", !shouldAutoCollapse(enabled: true, armed: true, visible: true, compact: false, phonesBefore: 1, phonesAfter: 2))
+expect("collapse: not when hidden", !shouldAutoCollapse(enabled: true, armed: true, visible: false, compact: false, phonesBefore: 0, phonesAfter: 1))
+expect("collapse: not when already compact", !shouldAutoCollapse(enabled: true, armed: true, visible: true, compact: true, phonesBefore: 0, phonesAfter: 1))
+expect("collapse: not when a phone leaves", !shouldAutoCollapse(enabled: true, armed: true, visible: true, compact: false, phonesBefore: 1, phonesAfter: 0))
+
+let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+let size = CGSize(width: 420, height: 752)
+expect("position: none saved", usableTopLeft(nil, size: size, screens: [screen]) == nil)
+expect("position: on screen kept", usableTopLeft(CGPoint(x: 100, y: 800), size: size, screens: [screen]) == CGPoint(x: 100, y: 800))
+expect("position: display gone", usableTopLeft(CGPoint(x: 2000, y: 800), size: size, screens: [screen]) == nil)
+expect("position: title strip above the screen", usableTopLeft(CGPoint(x: 100, y: 1200), size: size, screens: [screen]) == nil)
+expect("position: on a second display", usableTopLeft(CGPoint(x: 1600, y: 600), size: size, screens: [screen, CGRect(x: 1440, y: 0, width: 1920, height: 1080)]) != nil)
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

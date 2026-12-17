@@ -24,7 +24,18 @@
     "row_link": "Link",
     "row_code": "Pairing code",
     "copy": "Copy",
-    "copied": "Copied"
+    "copied": "Copied",
+    "collapse": "Compact",
+    "collapse_tip": "Shrink to a one-line status bar",
+    "expand": "Expand",
+    "expand_tip": "Show the QR code and pairing code",
+    "hide_tip": "Hide to the menu bar",
+    "compact_phone": "Phone connected",
+    "compact_phones": "{n} phones connected",
+    "compact_waiting": "Waiting for a phone",
+    "compact_no_ax": "Auto-paste is off",
+    "menu_show_bar": "Show status bar",
+    "menu_auto_collapse": "Collapse the window after pairing"
   },
   "zh": {
     "menu_pair": "手机扫码配对",
@@ -51,7 +62,18 @@
     "row_link": "链接",
     "row_code": "配对码",
     "copy": "复制",
-    "copied": "已复制"
+    "copied": "已复制",
+    "collapse": "收起",
+    "collapse_tip": "收成一行状态条",
+    "expand": "展开",
+    "expand_tip": "显示二维码和配对码",
+    "hide_tip": "隐藏到菜单栏",
+    "compact_phone": "手机已连接",
+    "compact_phones": "已连接 {n} 台手机",
+    "compact_waiting": "等待手机连接",
+    "compact_no_ax": "自动粘贴未开启",
+    "menu_show_bar": "显示状态条",
+    "menu_auto_collapse": "配对成功后自动收起窗口"
   },
   "zh-TW": {
     "menu_pair": "手機掃碼配對",
@@ -78,7 +100,18 @@
     "row_link": "連結",
     "row_code": "配對碼",
     "copy": "複製",
-    "copied": "已複製"
+    "copied": "已複製",
+    "collapse": "收合",
+    "collapse_tip": "收成一行狀態列",
+    "expand": "展開",
+    "expand_tip": "顯示 QR 碼和配對碼",
+    "hide_tip": "隱藏到選單列",
+    "compact_phone": "手機已連線",
+    "compact_phones": "已連線 {n} 台手機",
+    "compact_waiting": "等待手機連線",
+    "compact_no_ax": "自動貼上未開啟",
+    "menu_show_bar": "顯示狀態列",
+    "menu_auto_collapse": "配對成功後自動收合視窗"
   },
   "es": {
     "menu_pair": "Vincular móvil",
