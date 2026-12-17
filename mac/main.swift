@@ -476,7 +476,7 @@ class Receiver:NSObject,NSApplicationDelegate {
                 let who="\(host)"
                 if let prev=self.lastHTTP[who] {
                     let gap=t0.timeIntervalSince(prev)
-                    if gap>2.5,gap<30 {vlog("http gap from \(who): \(Int(gap*1000)) ms since previous connection")}
+                    if gap>2.5,gap<10 {vlog("http gap from \(who): \(Int(gap*1000)) ms since previous connection")}
                 }
                 self.lastHTTP[who]=t0
             }
