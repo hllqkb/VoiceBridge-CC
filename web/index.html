@@ -74,6 +74,18 @@ h2{font:600 18px/1.3 var(--serif);margin:0;flex:1}
 .badge.queued{background:transparent;border:1px solid var(--line);color:var(--wait)}
 .empty{margin:10px 0 0;padding:18px 18px;border:1px dashed var(--line);border-radius:22px;color:var(--muted);font-size:14px;line-height:1.65}
 
+/* Pairing by code: shown instead of the app until the phone is paired */
+.pair{padding:28px 22px 18px;margin-top:6px;text-align:center}
+.pair h2{font-size:24px}
+.pair .lead{color:var(--muted);font-size:14.5px;margin:8px 0 0}
+#code{display:block;width:100%;height:66px;margin:22px 0 12px;padding:0 0 0 .34em;border-radius:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 30px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.34em;text-align:center;outline:none}
+#code:focus{border-color:var(--accent-hi)}
+#code::placeholder{color:var(--line)}
+#pairGo{width:100%;background:var(--accent);color:var(--on-accent)}
+#pairMsg{min-height:21px;margin:12px 0 0;font-size:13.5px;line-height:1.5;color:var(--wait)}
+.steps{text-align:left;margin:14px 0 0;padding:16px 0 0 22px;border-top:1px solid var(--line);color:var(--ink2);font-size:14px;line-height:1.75}
+.pair .alt{text-align:left;margin:8px 0 6px;color:var(--faint);font-size:13px}
+
 /* 4. Settings sheet: everything that is rarely touched */
 .scrim{position:fixed;inset:0;z-index:20;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center}
 .sheet{width:100%;max-width:580px;max-height:88dvh;overflow:auto;background:var(--bg);border-radius:26px 26px 0 0;padding:10px max(18px,env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));box-shadow:0 -10px 40px rgba(0,0,0,.18)}
@@ -109,6 +121,18 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div id="conn" class="pill wait" role="status"><i></i><span id="connText"></span></div>
 <button class="icon" id="openSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button></header>
 
+<section class="card pair" id="pairView" hidden>
+<h2 data-i="pairTitle"></h2>
+<p class="lead" data-i="pairLead"></p>
+<input id="code" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" placeholder="000000">
+<button class="big" id="pairGo" data-i="pairGo" disabled></button>
+<p id="pairMsg" role="status"></p>
+<ol class="steps"><li data-i="pairStep1"></li><li data-i="pairStep2"></li></ol>
+<p class="alt" data-i="pairAlt"></p>
+<button class="link" id="pairCancel" data-i="pairCancel" hidden></button>
+</section>
+
+<div id="app">
 <section class="card composer" id="composer">
 <textarea id="draft" dir="auto" rows="3" autocapitalize="off"></textarea>
 <div class="tools"><small id="count"></small><button class="chip" id="undo" data-i="undo"></button><button class="chip" id="clear" data-i="clear"></button><button class="chip" id="newline" data-i="newline"></button></div>
@@ -130,6 +154,7 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div class="sec-head"><h2 data-i="histTitle"></h2><button class="link" id="clearHist" data-i="clearHist"></button></div>
 <div id="hist"></div>
 </section>
+</div>
 </main>
 
 <div class="scrim" id="settings" hidden><div class="sheet" role="dialog" aria-modal="true">
@@ -147,7 +172,7 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div class="item"><div class="t"><b data-i="target"></b></div><span class="v" id="setTarget"></span></div>
 <div class="item"><div class="t"><b data-i="macAddr"></b></div><span class="v" id="setAddr"></span></div>
 <div class="item"><div class="t"><b data-i="reconnectTitle"></b><small data-i="reconnectSub"></small></div><button class="btn" id="reconnect" data-i="reconnectNow"></button></div>
-<div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div></div>
+<div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div><button class="btn" id="repairBtn" data-i="repairBtn"></button></div>
 </div>
 <h3 data-i="gGeneral"></h3>
 <div class="group">
@@ -168,7 +193,7 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  hint:'先点选电脑上的目标输入框，再按手机键盘上的麦克风说话。说完停顿一下，文字会自动输入到电脑。输入后的文字可以在「电脑上的文字」里直接修改，电脑同步更新；切换窗口或发送后，这段文字进入历史，不能再改。',
  liveEmpty:'现在没有正在编辑的文字。说完的话会出现在这里，可以直接修改。',liveTitle:'电脑上的文字',histTitle:'历史',helpTitle:'怎么用',macAddr:'电脑地址',clipRestore:'粘贴后恢复电脑剪贴板',clipRestoreSub:'输入完成约 1 秒后，把电脑上原来复制的内容放回去',
  connecting:'连接中',reconnecting:'重连中',offline:'未连接',connected:'已连接',needScan:'未配对',unit:' 字',
- scan:'请扫描电脑上的配对码',rescan:'配对已失效，请重新扫描电脑上的配对码',
+ scan:'请输入配对码，或扫描电脑上的二维码',rescan:'配对已失效，请重新输入配对码，或重新扫码',
  retrying:'连接不稳，正在重连。可以继续说，恢复后会自动送达。',
  sameWifi:'连不上电脑。请确认手机和电脑在同一个 Wi-Fi，并且电脑上的 VoiceBridge 在运行。',
  liveBadge:'正在编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
@@ -177,7 +202,9 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  waiting:'待送达',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车没有送达，已取消。',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
  autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
- connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对，再用手机扫码',reconnectTitle:'重新连接',reconnectSub:'连接卡住时，手动重连一次',reconnectNow:'重连',
+ connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
+ pairTitle:'连接电脑',pairLead:'输入电脑上显示的 6 位配对码',pairGo:'连接',pairCancel:'返回',pairStep1:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对',pairStep2:'把窗口里的配对码输入到上面',pairAlt:'也可以直接用手机扫窗口里的二维码。',
+ pairChecking:'正在连接',pairNet:'连不上电脑，请确认手机和电脑在同一个 Wi-Fi',pair_wrong:'配对码不对，还可以再试 {n} 次',pair_locked:'错误次数太多，请 {n} 秒后再试',pair_closed:'请先在电脑上打开配对窗口，再输入配对码',reconnectTitle:'重新连接',reconnectSub:'连接卡住时，手动重连一次',reconnectNow:'重连',
  language:'语言',version:'版本',diagTitle:'连接记录',diagSub:'本次重连 {n} 次，待上传 {m} 条',viaWs:'长连接',viaHttp:'备用通道',none:'无',
  will_paste:'将输入到 {arg}',no_autopaste:'当前窗口不支持自动粘贴，文字会复制到电脑，请在电脑上按 Command+V',no_ax:'电脑未开启辅助功能，文字会复制到电脑，请在电脑上按 Command+V',
  pasted:'已输入到 {arg}',copied:'已复制到电脑，请在电脑上按 Command+V',edited:'修改已同步到 {arg}',enter_pressed:'已按回车',session_closed:'已结束本段，之后的文字另起一段',
@@ -187,7 +214,7 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  hint:'Click the target input box on the computer, then use the mic on your phone keyboard. After a short pause the text is typed on the computer. You can then fix it under On your computer and the computer follows; once you switch windows or send, the entry moves to History and can no longer be edited.',
  liveEmpty:'Nothing is being edited right now. What you say will show up here and can be fixed in place.',liveTitle:'On your computer',histTitle:'History',helpTitle:'How it works',macAddr:'Computer address',clipRestore:'Restore computer clipboard after typing',clipRestoreSub:'About a second after typing, what you had copied on the computer is put back',
  connecting:'Connecting',reconnecting:'Reconnecting',offline:'Not connected',connected:'Connected',needScan:'Not paired',unit:' chars',
- scan:'Scan the pairing QR code on your computer',rescan:'Pairing expired. Scan the QR code on your computer again.',
+ scan:'Enter the pairing code or scan the QR code on your computer',rescan:'Pairing expired. Enter the pairing code or scan the QR code again.',
  retrying:'Connection is unstable, reconnecting. Keep talking; your text will be delivered when it is back.',
  sameWifi:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi and VoiceBridge is running.',
  liveBadge:'Editing',endSession:'End entry',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
@@ -196,7 +223,9 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  waiting:'Queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter was not delivered and has been cancelled.',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
  autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
- connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar, choose Pair phone, then scan',reconnectTitle:'Reconnect',reconnectSub:'Use this if the connection seems stuck',reconnectNow:'Reconnect',
+ connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
+ pairTitle:'Connect to your computer',pairLead:'Enter the 6-digit pairing code shown on the computer',pairGo:'Connect',pairCancel:'Back',pairStep1:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone',pairStep2:'Type the pairing code from that window above',pairAlt:'You can also scan the QR code in that window.',
+ pairChecking:'Connecting',pairNet:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi',pair_wrong:'Wrong code, {n} tries left',pair_locked:'Too many wrong tries, wait {n} seconds',pair_closed:'Open the pairing window on the computer first, then enter the code',reconnectTitle:'Reconnect',reconnectSub:'Use this if the connection seems stuck',reconnectNow:'Reconnect',
  language:'Language',version:'Version',diagTitle:'Connection log',diagSub:'{n} reconnects this visit, {m} to upload',viaWs:'live channel',viaHttp:'fallback channel',none:'none',
  will_paste:'Will type into {arg}',no_autopaste:'This window cannot auto-paste; text is copied to the computer, press Command+V there',no_ax:'Accessibility is off on the computer; text is copied, press Command+V there',
  pasted:'Typed into {arg}',copied:'Copied to the computer, press Command+V there',edited:'Edit synced to {arg}',enter_pressed:'Enter pressed',session_closed:'Ended. New text starts a new entry.',
@@ -375,6 +404,7 @@ function tick(){
  if(document.hidden)return;
  const now=performance.now();
  if(!key||rescan){updateConn();return}
+ if(wantPair)renderPair();
  if(link===null){
   if(!ws&&!pend.size&&!retryTimer)scheduleRetry();
   if(wsFails>=3)tryHttp();
@@ -425,7 +455,7 @@ function connLabel(){
 function updateConn(){
  const[cls,label]=connLabel();
  el('conn').className='pill '+cls;el('connText').textContent=label;
- renderMsg();refresh();
+ renderPair();renderMsg();refresh();
  if(!el('settings').hidden)renderSettings();
 }
 function baseMsg(){
@@ -632,6 +662,49 @@ el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
 // Keep the keyboard open when a button is tapped.
 document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
 
+// ---- Pairing by code -----------------------------------------------------------------
+let wantPair=false,pairBusy=false,pairLockUntil=0,pairNote='';
+const codeBox=el('code');
+function renderPair(){
+ const need=!key||rescan||wantPair;
+ el('pairView').hidden=!need;el('app').hidden=need;
+ el('pairCancel').hidden=!(wantPair&&key&&!rescan);
+ const left=Math.ceil((pairLockUntil-Date.now())/1000);
+ el('pairMsg').textContent=left>0?S.pair_locked.replace('{n}',left):pairNote||(rescan?S.rescan:'');
+ el('pairGo').disabled=pairBusy||left>0||codeBox.value.length!==6;
+}
+async function submitCode(){
+ const code=codeBox.value;
+ if(code.length!==6||pairBusy||Date.now()<pairLockUntil)return;
+ pairBusy=true;pairNote=S.pairChecking;renderPair();
+ let r=null;
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),6000);
+ try{const res=await fetch('/pair',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({code}),signal:c.signal});if(res.ok)r=await res.json()}catch{}
+ clearTimeout(timer);pairBusy=false;codeBox.value='';
+ if(r&&r.ok&&r.key){
+  // Same result as scanning the QR code: keep the long key and connect with it.
+  const changed=r.key!==key;
+  key=r.key;try{localStorage.setItem('key',key)}catch{}
+  rescan=false;wantPair=false;pairNote='';codeBox.blur();
+  attempts=0;wsFails=0;downSince=performance.now();
+  if(ws&&changed)kill('paired');else if(!ws&&!pend.size)openSocket();
+ }
+ else if(r&&r.code==='pair_locked'){pairLockUntil=Date.now()+r.wait*1000;pairNote=''}
+ else if(r&&r.code==='pair_wrong'){pairNote=S.pair_wrong.replace('{n}',r.left);codeBox.focus()}
+ else if(r&&r.code==='pair_closed')pairNote=S.pair_closed;
+ else pairNote=S.pairNet;
+ updateConn();
+}
+codeBox.addEventListener('input',()=>{
+ const v=codeBox.value.replace(/\D/g,'').slice(0,6);
+ if(v!==codeBox.value)codeBox.value=v;
+ pairNote='';renderPair();
+ if(v.length===6)submitCode();
+});
+el('pairGo').onclick=submitCode;
+el('pairCancel').onclick=()=>{wantPair=false;updateConn()};
+el('repairBtn').onclick=()=>{wantPair=true;pairNote='';openSettings(false);updateConn();codeBox.focus()};
+
 // ---- Settings sheet ----------------------------------------------------------------
 const diagLine=e=>clock(e.t)+':'+String(new Date(e.t).getSeconds()).padStart(2,'0')+' '+e.k+(e.ms!=null?' '+e.ms+'ms':'')+(e.code!=null?' code '+e.code:'')+(e.kind?' '+e.kind:'')+(e.vis==='hidden'?' (hidden)':'');
 function renderSettings(){
@@ -670,7 +743,7 @@ function applyLang(){
  for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
  box.placeholder=S.placeholder;box.setAttribute('aria-label',S.placeholder);
  sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.liveTitle);
- el('openSettings').setAttribute('aria-label',S.settings);
+ el('openSettings').setAttribute('aria-label',S.settings);codeBox.setAttribute('aria-label',S.pairLead);
  renderLive();renderHist();renderPending();updateConn();renderSettings();
 }
 
