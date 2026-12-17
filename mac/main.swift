@@ -421,6 +421,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             for (name,action) in [
                 (t("menu_ax","Enable Accessibility"),#selector(permission)),
                 (t("menu_reset","Reset pairing"),#selector(reset)),
+                (t("menu_restart","Restart VoiceBridge"),#selector(restartFromMac)),
                 (t("menu_quit","Quit VoiceBridge"),#selector(quit))
             ] {
                 menu.addItem(withTitle:name,action:action,keyEquivalent:"").target=self
@@ -461,6 +462,59 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {present();return true}
     @objc func quit(){NSApp.terminate(nil)}
+
+    // ---- Restart ----
+    var restarting=false
+    weak var restartIcon:NSButton?
+    /// Icon-only button with a circular arrow; it spins while the app restarts.
+    func restartButton(_ frame:NSRect,tint:NSColor)->NSButton {
+        let b=NSButton(title:"",target:self,action:#selector(restartFromMac))
+        b.isBordered=false;b.frame=frame;b.wantsLayer=true
+        let config=NSImage.SymbolConfiguration(pointSize:13,weight:.medium)
+        b.image=NSImage(systemSymbolName:"arrow.clockwise",accessibilityDescription:t("restart_tip","Restart VoiceBridge"))?.withSymbolConfiguration(config)
+        b.contentTintColor=tint;b.imagePosition = .imageOnly;b.toolTip=t("restart_tip","Restart VoiceBridge")
+        restartIcon=b
+        if restarting {DispatchQueue.main.async{self.spin(b)}}
+        return b
+    }
+    func spin(_ b:NSButton){
+        guard let layer=b.layer,layer.animation(forKey:"spin")==nil else{return}
+        // Rotate around the centre: AppKit layers are anchored at their corner by default.
+        layer.anchorPoint=CGPoint(x:0.5,y:0.5)
+        layer.position=CGPoint(x:b.frame.midX,y:b.frame.midY)
+        let turn=CABasicAnimation(keyPath:"transform.rotation.z")
+        turn.fromValue=0;turn.toValue = -2*Double.pi
+        turn.duration=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 3:0.9
+        turn.repeatCount = .infinity
+        layer.add(turn,forKey:"spin")
+    }
+    @objc func restartFromMac(){restartApp("mac")}
+    /// Quits and starts the same app again with the same arguments. Pairing, settings and
+    /// the Accessibility grant are untouched: same bundle, same signature, same defaults.
+    func restartApp(_ source:String){
+        guard !restarting else{return}
+        restarting=true
+        if let b=restartIcon {spin(b)}
+        var args=Array(CommandLine.arguments.dropFirst())
+        // Asked from the phone, or with no window on screen: come back without opening one.
+        let keepWindow=source=="mac" && window != nil && window.isVisible
+        args.removeAll{$0=="--quiet"}
+        if !keepWindow {args.append("--quiet")}
+        let bundle=Bundle.main.bundleURL
+        // -n: start this copy even if another copy of the app (other path, same id) is running.
+        let launch = bundle.pathExtension=="app" ? ["/usr/bin/open","-n","-g",bundle.path,"--args"]+args : [CommandLine.arguments[0]]+args
+        vlog("restart requested from \(source): relaunching \(bundle.lastPathComponent) args=\(args.joined(separator:" "))")
+        // A detached shell waits for this process to exit (at most 10 s), then starts the app again.
+        let helper=Process()
+        helper.executableURL=URL(fileURLWithPath:"/bin/sh")
+        helper.arguments=["-c","pid=$1; shift; ( n=0; while kill -0 \"$pid\" 2>/dev/null; do n=$((n+1)); [ $n -gt 100 ] && exit 1; sleep 0.1; done; exec \"$@\" ) >/dev/null 2>&1 &","sh","\(ProcessInfo.processInfo.processIdentifier)"]+launch
+        do{try helper.run()}catch{
+            vlog("restart failed: could not start the helper");restarting=false
+            restartIcon?.layer?.removeAnimation(forKey:"spin");return
+        }
+        // Long enough for the reply to reach the phone and for the icon to be seen turning.
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.7){NSApp.terminate(nil)}
+    }
     /// New key and new code: every paired phone has to pair again.
     func resetPairing(){
         key=UUID().uuidString;code=newPairCode()
@@ -630,6 +684,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let shrinkW=max(56,ceil((shrinkTitle as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12.5,weight:.medium)]).width)+28)
         let shrink=pill(shrinkTitle,#selector(collapse),NSRect(x:W-14-shrinkW,y:H-8-24,width:shrinkW,height:24),filled:false)
         shrink.toolTip=t("collapse_tip","Shrink to a one-line status bar");view.addSubview(shrink)
+        view.addSubview(restartButton(NSRect(x:W-14-shrinkW-6-26,y:H-8-25,width:26,height:26),tint:muted))
     }
     /// One line: a coloured dot with the connection state, Expand, and Hide.
     func buildCompactContent(){
@@ -655,7 +710,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let text=t(st.key,st.fallback).replacingOccurrences(of:"{n}",with:"\(phones)")
         let label=NSTextField(labelWithString:text)
         label.font = .systemFont(ofSize:13,weight:.medium);label.textColor=ink;label.lineBreakMode = .byTruncatingTail
-        label.frame=NSRect(x:34,y:H/2-9,width:W-34-14-26-6-expandW-8,height:18);view.addSubview(label)
+        label.frame=NSRect(x:34,y:H/2-9,width:W-34-14-26-6-expandW-4-26-6,height:18);view.addSubview(label)
+        view.addSubview(restartButton(NSRect(x:W-14-26-6-expandW-4-26,y:H/2-13,width:26,height:26),tint:muted))
         if st.key=="compact_no_ax" {label.toolTip=t("enable_ax","Enable in Settings")}
         let para=NSMutableParagraphStyle();para.alignment = .center
         let expand=NSButton(title:"",target:self,action:#selector(expand))
@@ -1190,6 +1246,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 broadcast()
             }
             reply(["ok":true,"st":state()])
+        case "restart":
+            // Asked from the phone's settings. The reply goes out first; the page reconnects by itself.
+            reply(["ok":true,"code":"restarting"])
+            restartApp("phone")
         case "probe":
             reply(["ok":true])
         case "diag":
