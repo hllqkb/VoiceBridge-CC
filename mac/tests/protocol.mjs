@@ -109,6 +109,17 @@ await pause(150);
 expect('resent Enter after a reconnect is pressed once', r.ok === true && returns(logSince(at)) === 1, `returns=${returns(logSince(at))}`);
 void first;
 
+// 9. The phone keyboard's clear-all arrives as an edit to empty text: only backspaces, entry stays open.
+await reset();
+r = await call(ws, {a: 'paste', id: id(), text: '清空前的文字 abc'});
+const liveSid = r.st.sess.sid;
+at = logSize();
+r = await call(ws, {a: 'edit', id: id(), sid: liveSid, base: r.st.sess.v, text: ''});
+await pause(150);
+expect('edit to empty: backspace only, entry stays open and empty', r.ok === true && r.st.sess && r.st.sess.sid === liveSid && r.st.sess.text === '' && /keys: backspace x10 \| field=""/.test(logSince(at)), logSince(at).trim().slice(-160));
+r = await call(ws, {a: 'paste', id: id(), text: '接着说'});
+expect('dictating continues in the same entry', r.ok === true && r.st.sess.sid === liveSid && r.st.sess.text === '接着说');
+
 await reset();
 ws.close();
 console.log(`${passed} passed, ${failed} failed`);

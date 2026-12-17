@@ -74,14 +74,8 @@ h2{font:600 18px/1.3 var(--serif);margin:0;flex:1}
 .badge.live:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 #sess{font-size:17px;max-height:168px;min-height:28px;overflow-y:auto;overscroll-behavior:contain}
 /* The live entry is one line until opened: badge, the start of the text, and Open. */
-.entry.live{padding:0 16px}
-.live-row{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:0;text-align:left}
-.live-row .peek{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:15px}
-.live-row .more{flex:none;color:var(--muted);font-size:13px;display:flex;align-items:center;gap:4px}
-.live-row .more:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
-.entry.live.open .live-row .more:after{transform:translateY(2px) rotate(-135deg)}
+/* The live entry is always an editable text area: one tap puts the caret in it. */
 .entry.live .meta{margin:0 0 6px}
-.entry.live .foot{margin-bottom:4px}
 .entry .foot{display:flex;align-items:center;gap:4px;margin-top:8px;border-top:1px solid var(--line);min-height:42px}
 .entry .foot small{flex:1;color:var(--faint);font-size:12.5px}
 .entry.ended{background:transparent;box-shadow:none}
@@ -185,12 +179,9 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 <section class="sec" id="liveSec">
 <ul id="pending" hidden></ul>
 <div class="card entry live" id="liveCard" hidden>
-<button class="live-row" id="liveToggle" aria-expanded="false" aria-controls="liveBody"><span class="badge live" data-i="liveBadge"></span><span class="peek" id="livePeek" dir="auto"></span><span class="more" id="liveMore"></span></button>
-<div id="liveBody" hidden>
-<div class="meta"><span data-i="liveTitle"></span><span class="app" id="liveApp"></span></div>
+<div class="meta"><span class="badge live" data-i="liveBadge"></span><span class="app" id="liveApp"></span></div>
 <textarea id="sess" dir="auto" rows="1" autocapitalize="off"></textarea>
 <div class="foot"><small id="sync"></small><button class="link" id="endSession" data-i="endSession"></button></div>
-</div>
 </div>
 </section>
 <section class="sec" id="histSec" hidden>
@@ -257,11 +248,11 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  clearHist:'清空',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',
  r_switched:'已结束 · 窗口已切换',r_window:'已结束 · 窗口已切换',r_entered:'已结束 · 已发送',r_manual:'已结束',r_idle:'已结束 · 超时',r_restart:'已结束',r_copied:'仅复制到电脑',ended:'已结束',
  waiting:'待送达',waitingEnter:'待回车',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车 15 秒内没能送达，已取消。',enterDroppedText:'回车 15 秒内没能送达，已取消，文字已放回输入框。',
- enterQueued:'还没连上电脑，连上后会按回车（15 秒内有效）',open:'展开',fold:'收起',
+ enterQueued:'还没连上电脑，连上后会按回车（15 秒内有效）',
  enter_no_ax:'电脑未开启辅助功能，没法按回车',enter_blocked:'电脑当前是 {arg}，不往这里按回车',copiedToo:'，文字已复制到电脑',
  phrTitle:'快捷短语',phrSub:'点一下：输入到电脑并回车。长按：放进输入框，不发送',add:'添加',phrNew:'新短语',phrUp:'上移',phrDown:'下移',phrDel:'删除',phrInserted:'已放进输入框',phraseDropped:'短语 15 秒内没能送达，已取消。',
- secTitle:'安全连接',secOn:'已通过 https 连接。可以在浏览器菜单里选添加到主屏幕',secOnApp:'已通过 https 连接，正以应用方式运行',secOff:'当前是普通连接。安装一次证书后，才能保持屏幕常亮、添加到主屏幕',secNone:'这台电脑没能启用 https，只能用普通连接',secWarn:'已通过 https 连接，但手机还没有信任证书，不能添加到主屏幕',secBtn:'去安装',
- awake:'保持屏幕常亮',awakeOn:'页面在前台并且已连接时，屏幕不会自动熄灭',awakeNeed:'需要先开启安全连接',awakeFail:'浏览器没有允许，可能是省电模式',awakeOff:'打开后，页面在前台并且已连接时，屏幕不会自动熄灭',
+ secTitle:'启用 https',secPlain:'改用 http',secOn:'已通过 https 连接。可以在浏览器菜单里选添加到主屏幕',secOnApp:'已通过 https 连接，正以应用方式运行',secOff:'保持屏幕常亮、添加到主屏幕需要 https。要在手机上安装一次证书',secNone:'这台电脑没能启用 https，只能用普通连接',secWarn:'已通过 https 连接，但手机还没有信任证书，不能添加到主屏幕',secBtn:'去设置',
+ awake:'保持屏幕常亮',awakeOn:'页面在前台并且已连接时，屏幕不会自动熄灭',awakeNeed:'需要先启用 https',awakeFail:'浏览器没有允许，可能是省电模式',awakeOff:'打开后，页面在前台并且已连接时，屏幕不会自动熄灭',
  swTitle:'切换窗口',swRefresh:'刷新',swLoading:'正在读取电脑上的窗口',swHint:'点一个应用、窗口或标签页，电脑就切换过去',swOffline:'还没连上电脑',swFail:'没能读到窗口列表，请点刷新',swNoAx:'电脑未开启辅助功能，只能切换应用，不能选窗口',swHere:'当前',swMin:'已最小化',swUntitled:'未命名窗口',
  swTab:'窗口 {w} · 标签 {t}',swPane:' · 分屏 {p}',swAsk:'还可以列出 iTerm2 的每个标签页和分屏。需要在电脑上允许一次。',swAskBtn:'去电脑上允许',swAsking:'请看电脑屏幕，在弹出的提示里点允许',swDenied:'电脑没有允许 VoiceBridge 控制 iTerm2，所以只能切换到窗口。要列出标签页和分屏，请在电脑上打开：系统设置 > 隐私与安全性 > 自动化 > VoiceBridge，打开 iTerm2。',
  switched:'已切换到 {arg}',switch_stale:'窗口有变化，列表已刷新，请再点一次',switch_gone:'这个应用或窗口已经不在了，列表已刷新',switch_no_ax:'电脑未开启辅助功能，不能切换到指定窗口',switch_denied:'电脑没有允许控制 iTerm2',
@@ -286,11 +277,11 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  clearHist:'Clear',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',
  r_switched:'Ended · window changed',r_window:'Ended · window changed',r_entered:'Ended · sent',r_manual:'Ended',r_idle:'Ended · timed out',r_restart:'Ended',r_copied:'Copied only',ended:'Ended',
  waiting:'Queued',waitingEnter:'Enter queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter could not be delivered within 15 seconds and was cancelled.',enterDroppedText:'Enter could not be delivered within 15 seconds and was cancelled; the text is back in the input box.',
- enterQueued:'Not connected yet; Enter is pressed once connected (within 15 seconds)',open:'Open',fold:'Close',
+ enterQueued:'Not connected yet; Enter is pressed once connected (within 15 seconds)',
  enter_no_ax:'Accessibility is off on the computer, so Enter cannot be pressed',enter_blocked:'The computer is on {arg}; Enter is not pressed there',copiedToo:'; the text was copied to the computer',
  phrTitle:'Quick phrases',phrSub:'Tap: type on the computer and press Enter. Long press: put it in the input box without sending',add:'Add',phrNew:'New phrase',phrUp:'Move up',phrDown:'Move down',phrDel:'Delete',phrInserted:'Added to the input box',phraseDropped:'A phrase could not be delivered within 15 seconds and was cancelled.',
- secTitle:'Secure connection',secOn:'Connected over https. Use Add to Home screen in the browser menu to install',secOnApp:'Connected over https, running as an app',secOff:'This is a plain connection. Install the certificate once to keep the screen awake and add to the Home screen',secNone:'This computer could not turn on https; only the plain connection works',secWarn:'Connected over https, but the phone does not trust the certificate yet, so it cannot be added to the Home screen',secBtn:'Set up',
- awake:'Keep screen awake',awakeOn:'While this page is in front and connected, the screen stays on',awakeNeed:'Needs the secure connection first',awakeFail:'The browser refused, possibly because of battery saver',awakeOff:'When on, the screen stays on while this page is in front and connected',
+ secTitle:'Turn on https',secPlain:'Use http',secOn:'Connected over https. Use Add to Home screen in the browser menu to install',secOnApp:'Connected over https, running as an app',secOff:'Keeping the screen awake and adding to the Home screen need https. It takes installing a certificate on the phone once',secNone:'This computer could not turn on https; only the plain connection works',secWarn:'Connected over https, but the phone does not trust the certificate yet, so it cannot be added to the Home screen',secBtn:'Set up',
+ awake:'Keep screen awake',awakeOn:'While this page is in front and connected, the screen stays on',awakeNeed:'Needs https first',awakeFail:'The browser refused, possibly because of battery saver',awakeOff:'When on, the screen stays on while this page is in front and connected',
  swTitle:'Switch window',swRefresh:'Refresh',swLoading:'Reading the windows on the computer',swHint:'Tap an app, a window or a tab and the computer switches to it',swOffline:'Not connected to the computer yet',swFail:'Could not read the window list; tap Refresh',swNoAx:'Accessibility is off on the computer, so only apps can be switched, not single windows',swHere:'Current',swMin:'Minimized',swUntitled:'Untitled window',
  swTab:'Window {w} · tab {t}',swPane:' · pane {p}',swAsk:'iTerm2 tabs and split panes can be listed too. This needs to be allowed once on the computer.',swAskBtn:'Allow on the computer',swAsking:'Look at the computer screen and click Allow in the prompt',swDenied:'The computer does not let VoiceBridge control iTerm2, so only its windows are listed. To list tabs and panes, open System Settings > Privacy & Security > Automation > VoiceBridge on the computer and switch iTerm2 on.',
  switched:'Switched to {arg}',switch_stale:'The windows changed; the list was refreshed, tap again',switch_gone:'That app or window is gone; the list was refreshed',switch_no_ax:'Accessibility is off on the computer, so a single window cannot be chosen',switch_denied:'The computer does not allow controlling iTerm2',
@@ -322,6 +313,8 @@ let autoOn=LS.get('auto',true),autoDelay=LS.get('autoDelay',800);
 if(![500,800,1200,2000].includes(autoDelay))autoDelay=800;
 
 // ---- Pairing key ----------------------------------------------------------------
+// Read before the address is tidied below: ?plain=1 means "stay on http from now on".
+const WANT_PLAIN=/[?&]plain/.test(location.search);
 let key=location.hash.slice(1)||raw('key');
 if(location.hash){try{localStorage.setItem('key',key)}catch{}history.replaceState(null,'',location.pathname)}
 
@@ -360,6 +353,15 @@ if('serviceWorker' in navigator&&window.isSecureContext){
 
 // ---- Connection: persistent WebSocket, HTTP as a fallback ------------------------
 const SECURE=location.protocol==='https:';
+// Plain http is the default. A phone that finished the https setup (flag set by /setup) is taken
+// to https when it opens the http address again, but only if https really answers.
+if(!SECURE){
+ if(WANT_PLAIN){try{localStorage.removeItem('preferHttps')}catch{}history.replaceState(null,'',location.pathname)}
+ else if(raw('preferHttps')==='1'){
+  const base='https://'+location.hostname+':'+((+location.port||80)+2)+'/',c=new AbortController(),timer=setTimeout(()=>c.abort(),1500);
+  fetch(base+'ping',{cache:'no-store',signal:c.signal}).then(r=>{if(r.ok&&!box.value&&!Q.length)location.replace(base+(key?'#'+key:''))}).catch(()=>{}).finally(()=>clearTimeout(timer));
+ }
+}
 const WS_URL=(SECURE?'wss://':'ws://')+location.hostname+':'+((+location.port||80)+1)+'/';
 let link=null,ws=null,pend=new Set(),waiting=new Map(),seq=0;
 let attempts=0,wsFails=0,retryTimer=0,rescan=false,everUp=false,reconnects=0;
@@ -616,19 +618,13 @@ function setSess(text){
  sessBox.value=text;
  if(focused){if(atEnd)sessBox.setSelectionRange(text.length,text.length);else sessBox.setSelectionRange(Math.min(a,text.length),Math.min(b,text.length))}
  grow(sessBox);
-}
-let liveOpen=false;
-function setLiveOpen(open){
- liveOpen=!!open&&!!live;
- el('liveCard').classList.toggle('open',liveOpen);el('liveBody').hidden=!liveOpen;
- el('liveToggle').setAttribute('aria-expanded',liveOpen?'true':'false');
- el('liveMore').textContent=liveOpen?S.fold:S.open;
- if(liveOpen)grow(sessBox);
+ // New text arrives at the end: keep the end in view, unless the user is editing further up.
+ if(!focused||atEnd)sessBox.scrollTop=sessBox.scrollHeight;
 }
 function endLive(reason){
  if(!live)return;
  if(live.text&&!hist.some(h=>h.sid===live.sid))hist.unshift({sid:live.sid,app:live.app,text:live.text,reason,t:live.t,end:Date.now()});
- live=null;LS.set('live',null);clearTimeout(editTimer);setLiveOpen(false);
+ live=null;LS.set('live',null);clearTimeout(editTimer);
  Q=Q.filter(o=>o.a!=='edit');saveQ();
  if(document.activeElement===sessBox)sessBox.blur();
  saveHist();renderLive();renderHist();
@@ -645,7 +641,7 @@ function applyState(s){
  if(!ss){if(live)endLive(live.sid.startsWith(s.boot+'-')?'switched':'restart')}
  else if(!live||live.sid!==ss.sid){
   if(live)endLive('switched');
-  live={sid:ss.sid,app:ss.app,text:ss.text,v:ss.v,t:ss.t};setSess(ss.text);setLiveOpen(false);
+  live={sid:ss.sid,app:ss.app,text:ss.text,v:ss.v,t:ss.t};setSess(ss.text);
  }else if(ss.v!==live.v||forceSync){
   const old=live.text,dirty=sessBox.value!==old;
   live.text=ss.text;live.v=ss.v;
@@ -662,14 +658,11 @@ function applyState(s){
 function renderLive(){
  el('liveCard').hidden=!live;
  if(!live)return;
- el('liveApp').textContent=live.app?'· '+live.app:'';
- el('livePeek').textContent=sessBox.value.replace(/\s+/g,' ').trim();
- el('liveMore').textContent=liveOpen?S.fold:S.open;
- renderSync();if(liveOpen)grow(sessBox);
+ el('liveApp').textContent=live.app||'';
+ renderSync();grow(sessBox);
 }
 function renderSync(){
  if(!live)return;
- el('livePeek').textContent=sessBox.value.replace(/\s+/g,' ').trim();
  const dirty=sessBox.value!==live.text||Q.some(o=>o.a==='edit');
  el('sync').textContent=(dirty?S.syncing:S.synced)+' · '+Array.from(sessBox.value).length+S.unit;
 }
@@ -824,7 +817,6 @@ el('send').onclick=()=>{
  enqueue({a:'enter',text});
  if(!link)say(S.enterQueued,'note',4000);
 };
-el('liveToggle').onclick=()=>{setLiveOpen(!liveOpen);if(liveOpen)sessBox.focus({preventScroll:true})};
 el('endSession').onclick=()=>{if(live&&sessBox.value!==live.text)flushEdit();enqueue({a:'new'})};
 el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
 // Keep the keyboard open when a button is tapped.
@@ -1018,7 +1010,9 @@ function renderSettings(){
  // https opened by tapping through the browser warning: the lock works, installing does not.
  const warned=secure&&swState.startsWith('fail');
  el('secSub').textContent=warned?S.secWarn:secure?(standalone()?S.secOnApp:S.secOn):canTLS?S.secOff:S.secNone;
- el('secBtn').hidden=(secure&&!warned)||!canTLS;el('secBtn').href='http://'+location.hostname+':'+(SECURE?+location.port-2:location.port)+'/?setup=1';
+ const plainBase='http://'+location.hostname+':'+(SECURE?+location.port-2:location.port)+'/';
+ // Over https the same button leads back to plain http instead.
+ el('secBtn').hidden=!canTLS;el('secBtn').textContent=secure&&!warned?S.secPlain:S.secBtn;el('secBtn').href=secure&&!warned?plainBase+'?plain=1'+(key?'#'+key:''):plainBase+'setup';
  const canWake='wakeLock' in navigator;
  el('awakeSwitch').setAttribute('aria-checked',keepAwake&&canWake?'true':'false');el('awakeSwitch').setAttribute('aria-label',S.awake);el('awakeSwitch').disabled=!canWake;
  el('awakeSub').textContent=!canWake?S.awakeNeed:!keepAwake?S.awakeOff:wlState.startsWith('fail')?S.awakeFail:S.awakeOn;
