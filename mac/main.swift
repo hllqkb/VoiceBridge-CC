@@ -152,12 +152,17 @@ class Receiver:NSObject,NSApplicationDelegate {
     }
     func connect(){
         listener?.cancel();listener=nil;ip=address()
+        vlog("connect ip=\(ip)")
         guard !ip.isEmpty else{return}
         let config=NWParameters.tcp
+        // Reply closes each connection from our side, so restarts find the port
+        // held by TIME_WAIT sockets for ~30s unless address reuse is allowed.
+        config.allowLocalEndpointReuse=true
         config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(ip),port:NWEndpoint.Port(rawValue:UInt16(port))!)
         guard let service=try? NWListener(using:config) else{return}
         listener=service
         service.stateUpdateHandler={ [weak self,weak service] state in
+            vlog("listener \(state)")
             guard let self, self.listener === service else{return}
             if case .failed=state{self.listener=nil}
             if self.window.isVisible {self.show()}
@@ -205,7 +210,7 @@ class Receiver:NSObject,NSApplicationDelegate {
             let t1=Date()
             let out=self.action(args)
             if args["action"] != "status" {
-                vlog("\(args["action"] ?? "") chars=\(args["text"]?.count ?? 0) recv_ms=\(Int(t1.timeIntervalSince(t0)*1000)) act_ms=\(Int(Date().timeIntervalSince(t1)*1000)) -> \(String(decoding:out,as:UTF8.self).prefix(120))")
+                vlog("\(args["action"] ?? "") auto=\(args["auto"] ?? "-") idle_ms=\(args["idle_ms"] ?? "-") try=\(args["try"] ?? "-") prev_rtt=\(args["prev_rtt"] ?? "-") chars=\(args["text"]?.count ?? 0) recv_ms=\(Int(t1.timeIntervalSince(t0)*1000)) act_ms=\(Int(Date().timeIntervalSince(t1)*1000)) -> \(String(decoding:out,as:UTF8.self).prefix(120))")
             }
             self.reply(c,out)
         }
