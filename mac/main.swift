@@ -140,7 +140,8 @@ final class ClipboardKeeper {
     private var saved:[[(NSPasteboard.PasteboardType,Data)]]?
     private var ourCount = -1
     private var generation = 0
-    private let restoreEnabled = !defaults.bool(forKey:"noClipboardRestore")
+    /// Changeable from the phone settings; stored as a user default on the Mac.
+    var restoreEnabled:Bool {!defaults.bool(forKey:"noClipboardRestore")}
     /// `transient`: this text is only on the clipboard for an automatic paste.
     func put(_ text:String,transient:Bool)->Bool {
         let pb=NSPasteboard.general
@@ -285,7 +286,7 @@ class Receiver:NSObject,NSApplicationDelegate {
     func state()->[String:Any] {
         let f=front(),tr=trusted(),ready=isReady(f,tr)
         var s:[String:Any]=["boot":boot,"rev":rev,"front":f?.name ?? "","ready":ready,
-            "hint": !tr ? "no_ax":(ready ? "will_paste":"no_autopaste"),"page":pageTag,"ver":appVersion]
+            "hint": !tr ? "no_ax":(ready ? "will_paste":"no_autopaste"),"page":pageTag,"ver":appVersion,"clip":clipboard.restoreEnabled]
         if let c=cur {s["sess"]=["sid":c.sid,"app":c.app,"text":c.text,"v":c.v,"t":c.t] as [String:Any]}
         return s
     }
@@ -658,6 +659,13 @@ class Receiver:NSObject,NSApplicationDelegate {
             var out:[String:Any]=["pong":m["t"] ?? 0,"rev":rev]
             if (m["rev"] as? Int) != rev {out["st"]=state()}
             reply(out)
+        case "set":
+            if let v=m["restoreClipboard"] as? Bool {
+                defaults.set(!v,forKey:"noClipboardRestore");rev+=1
+                vlog("setting restoreClipboard=\(v)")
+                broadcast()
+            }
+            reply(["ok":true,"st":state()])
         case "probe":
             reply(["ok":true])
         case "diag":

@@ -116,16 +116,19 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 </section>
 <p id="msg" role="status"></p>
 
-<section class="sec" id="sentSec">
-<div class="sec-head"><h2 data-i="sentTitle"></h2><button class="link" id="clearHist" data-i="clearHist" hidden></button></div>
+<section class="sec" id="liveSec">
+<div class="sec-head"><h2 data-i="liveTitle"></h2></div>
 <ul id="pending" hidden></ul>
 <div class="card entry" id="liveCard" hidden>
 <div class="meta"><span class="badge live" data-i="liveBadge"></span><span class="app" id="liveApp"></span></div>
 <textarea id="sess" dir="auto" rows="1" autocapitalize="off"></textarea>
 <div class="foot"><small id="sync"></small><button class="link" id="endSession" data-i="endSession"></button></div>
 </div>
+<p class="empty" id="empty" data-i="liveEmpty" hidden></p>
+</section>
+<section class="sec" id="histSec" hidden>
+<div class="sec-head"><h2 data-i="histTitle"></h2><button class="link" id="clearHist" data-i="clearHist"></button></div>
 <div id="hist"></div>
-<p class="empty" id="empty" data-i="hint" hidden></p>
 </section>
 </main>
 
@@ -136,11 +139,13 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div class="group">
 <div class="item"><div class="t"><b data-i="autoSend"></b><small data-i="autoSendSub"></small></div><button class="switch" id="autoSwitch" role="switch"></button></div>
 <div class="item stack" id="delayItem"><div class="t"><b data-i="delay"></b></div><div class="seg" id="delaySeg"><button data-ms="500">0.5</button><button data-ms="800">0.8</button><button data-ms="1200">1.2</button><button data-ms="2000">2</button></div></div>
+<div class="item"><div class="t"><b data-i="clipRestore"></b><small data-i="clipRestoreSub"></small></div><button class="switch" id="clipSwitch" role="switch"></button></div>
 </div>
 <h3 data-i="gConn"></h3>
 <div class="group">
 <div class="item"><div class="t"><b data-i="connState"></b></div><span class="v" id="setConn"></span></div>
 <div class="item"><div class="t"><b data-i="target"></b></div><span class="v" id="setTarget"></span></div>
+<div class="item"><div class="t"><b data-i="macAddr"></b></div><span class="v" id="setAddr"></span></div>
 <div class="item"><div class="t"><b data-i="reconnectTitle"></b><small data-i="reconnectSub"></small></div><button class="btn" id="reconnect" data-i="reconnectNow"></button></div>
 <div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div></div>
 </div>
@@ -148,6 +153,7 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div class="group">
 <div class="item"><div class="t"><b data-i="language"></b></div><div class="seg" id="lang"><button data-lang="zh">中文</button><button data-lang="en">English</button></div></div>
 <div class="item"><div class="t"><b data-i="version"></b></div><span class="v" id="ver"></span></div>
+<div class="item"><div class="t"><b data-i="helpTitle"></b><small data-i="hint"></small></div></div>
 </div>
 <h3 data-i="gDiag"></h3>
 <div class="group">
@@ -159,13 +165,14 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 // ---- Strings (zh and en; every other phone language falls back to en) -----------
 const L={
 zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤销',clear:'清空',newline:'换行',paste:'输入到电脑',send:'发送 (回车)',
- hint:'这里会显示已经输入到电脑的文字。先点选电脑上的目标输入框，再在上面说话；输入后的文字可以在这里直接修改，电脑同步更新。',
+ hint:'先点选电脑上的目标输入框，再按手机键盘上的麦克风说话。说完停顿一下，文字会自动输入到电脑。输入后的文字可以在「电脑上的文字」里直接修改，电脑同步更新；切换窗口或发送后，这段文字进入历史，不能再改。',
+ liveEmpty:'现在没有正在编辑的文字。说完的话会出现在这里，可以直接修改。',liveTitle:'电脑上的文字',histTitle:'历史',helpTitle:'怎么用',macAddr:'电脑地址',clipRestore:'粘贴后恢复电脑剪贴板',clipRestoreSub:'输入完成约 1 秒后，把电脑上原来复制的内容放回去',
  connecting:'连接中',reconnecting:'重连中',offline:'未连接',connected:'已连接',needScan:'未配对',unit:' 字',
  scan:'请扫描电脑上的配对码',rescan:'配对已失效，请重新扫描电脑上的配对码',
  retrying:'连接不稳，正在重连。可以继续说，恢复后会自动送达。',
  sameWifi:'连不上电脑。请确认手机和电脑在同一个 Wi-Fi，并且电脑上的 VoiceBridge 在运行。',
- sentTitle:'已输入到电脑',liveBadge:'正在编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
- clearHist:'清空历史',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',
+ liveBadge:'正在编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
+ clearHist:'清空',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',
  r_switched:'已结束 · 窗口已切换',r_window:'已结束 · 窗口已切换',r_entered:'已结束 · 已发送',r_manual:'已结束',r_idle:'已结束 · 超时',r_restart:'已结束',r_copied:'仅复制到电脑',ended:'已结束',
  waiting:'待送达',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车没有送达，已取消。',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
@@ -177,13 +184,14 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  expired:'没有可发送的文字，或窗口已切换',closed:'这段文字已结束，修改不会再同步到电脑',conflict:'电脑上的文字有变化，已重新同步',interrupted:'电脑切换了窗口，操作已中止',
  split_text:'文字太长，请分段输入',clipboard_busy:'剪贴板忙，请重试',invalid:'请求无效',bad_action:'无效操作'},
 en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',undo:'Undo',clear:'Clear',newline:'New line',paste:'Type on computer',send:'Send (Enter)',
- hint:'Text typed on your computer shows up here. Click the target input box on the computer, then talk above; afterwards you can fix the text here and the computer follows.',
+ hint:'Click the target input box on the computer, then use the mic on your phone keyboard. After a short pause the text is typed on the computer. You can then fix it under On your computer and the computer follows; once you switch windows or send, the entry moves to History and can no longer be edited.',
+ liveEmpty:'Nothing is being edited right now. What you say will show up here and can be fixed in place.',liveTitle:'On your computer',histTitle:'History',helpTitle:'How it works',macAddr:'Computer address',clipRestore:'Restore computer clipboard after typing',clipRestoreSub:'About a second after typing, what you had copied on the computer is put back',
  connecting:'Connecting',reconnecting:'Reconnecting',offline:'Not connected',connected:'Connected',needScan:'Not paired',unit:' chars',
  scan:'Scan the pairing QR code on your computer',rescan:'Pairing expired. Scan the QR code on your computer again.',
  retrying:'Connection is unstable, reconnecting. Keep talking; your text will be delivered when it is back.',
  sameWifi:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi and VoiceBridge is running.',
- sentTitle:'On your computer',liveBadge:'Editing',endSession:'End entry',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
- clearHist:'Clear history',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',
+ liveBadge:'Editing',endSession:'End entry',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
+ clearHist:'Clear',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',
  r_switched:'Ended · window changed',r_window:'Ended · window changed',r_entered:'Ended · sent',r_manual:'Ended',r_idle:'Ended · timed out',r_restart:'Ended',r_copied:'Copied only',ended:'Ended',
  waiting:'Queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter was not delivered and has been cancelled.',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
@@ -485,7 +493,7 @@ function applyState(s){
  if(live)LS.set('live',live);
  renderLive();updateConn();
 }
-function renderEmpty(){el('empty').hidden=!!live||hist.length>0||Q.some(o=>o.a==='paste')}
+function renderEmpty(){el('empty').hidden=!!live||Q.some(o=>o.a==='paste')}
 function renderLive(){
  el('liveCard').hidden=!live;renderEmpty();
  if(!live)return;
@@ -500,7 +508,7 @@ function renderSync(){
 const clock=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 function renderHist(){
- el('clearHist').hidden=!hist.length;renderEmpty();
+ el('histSec').hidden=!hist.length;
  const wrap=el('hist');wrap.textContent='';
  for(const h of hist){
   const card=make('div','card entry ended'),meta=make('div','meta'),foot=make('div','foot');
@@ -634,6 +642,8 @@ function renderSettings(){
  const[,label]=connLabel();
  el('setConn').textContent=link?S.connected+' · '+(link==='ws'?S.viaWs:S.viaHttp)+(lastRtt?' · '+lastRtt+' ms':''):label;
  el('setTarget').textContent=(link&&st&&st.front)||S.none;
+ el('setAddr').textContent=location.host;
+ const clip=!st||st.clip!==false;el('clipSwitch').setAttribute('aria-checked',clip?'true':'false');el('clipSwitch').setAttribute('aria-label',S.clipRestore);el('clipSwitch').disabled=!link;
  el('ver').textContent=APP_VERSION;
  el('diagSub').textContent=S.diagSub.replace('{n}',reconnects).replace('{m}',diag.length);
  const list=el('diagList');list.textContent='';list.hidden=!seen.length;
@@ -647,6 +657,8 @@ el('openSettings').onclick=()=>openSettings(true);
 el('closeSettings').onclick=()=>openSettings(false);
 el('settings').addEventListener('click',e=>{if(e.target===el('settings'))openSettings(false)});
 el('autoSwitch').onclick=()=>{autoOn=!autoOn;LS.set('auto',autoOn);if(autoOn)schedule();else clearTimeout(autoTimer);renderSettings()};
+// Clipboard restore is a setting of the computer, so it is changed there and read back from its state.
+el('clipSwitch').onclick=()=>{const want=!(st&&st.clip!==false);transport({a:'set',restoreClipboard:want},4000).then(r=>{if(r.st)applyState(r.st);renderSettings()}).catch(()=>{})};
 el('delaySeg').onclick=e=>{const b=e.target.closest('[data-ms]');if(!b)return;autoDelay=+b.dataset.ms;LS.set('autoDelay',autoDelay);renderSettings()};
 el('reconnect').onclick=()=>{if(link==='ws')kill('manual_reconnect');else wake();renderSettings()};
 el('copyDiag').onclick=()=>copyText(JSON.stringify({version:APP_VERSION,link:link||'none',rtt:lastRtt,reconnects,ua:navigator.userAgent,events:seen},null,1),S.copyDone);
@@ -657,7 +669,7 @@ function applyLang(){
  S=L[lang];document.documentElement.lang=lang;
  for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
  box.placeholder=S.placeholder;box.setAttribute('aria-label',S.placeholder);
- sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.sentTitle);
+ sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.liveTitle);
  el('openSettings').setAttribute('aria-label',S.settings);
  renderLive();renderHist();renderPending();updateConn();renderSettings();
 }
