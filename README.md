@@ -1,135 +1,75 @@
-<p align="center">
-  <img src="docs/hero.svg" alt="VoiceBridge – talk to your phone, type on your computer" width="100%">
-</p>
+# VoiceBridge-CC
 
-<p align="center">
-  <b>Use your phone's voice typing to type on your Mac or Windows PC.</b><br>
-  Scan a QR code, talk into your phone keyboard, and the text lands in whatever input box is focused on your computer.
-</p>
+用手机输入法的语音在Mac当前光标处直接打字，手机不用装App，全程只走局域网。
 
-<p align="center">
-  <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/diegoyleowu/VoiceBridge?color=0a8f6f"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey">
-  <a href="../../actions/workflows/build.yml"><img alt="Build" src="https://github.com/diegoyleowu/VoiceBridge/actions/workflows/build.yml/badge.svg"></a>
-  <a href="https://github.com/jaywcjlove/awesome-mac#voice-to-text"><img alt="Featured in awesome-mac" src="https://img.shields.io/badge/featured%20in-awesome--mac-ff69b4?logo=apple&logoColor=white"></a>
-</p>
+## 我为什么做它
 
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · English</p>
+我的电脑麦克风收音不太好，手机的语音输入设备好得多，平时用豆包输入法语音打字也很准。我一直想在手机上对着输入法说话，让文字马上跳到电脑上，后来搜到了diegoyleowu开源的[VoiceBridge](https://github.com/diegoyleowu/VoiceBridge)。
 
----
+用了一阵子，我嫌它延迟偏高，而且老断连，有时候正对着它说话，页面突然提示要连接到Wi-Fi。发出去的字有时候我想改两下，也懒得再去电脑上敲键盘，希望手机网页下面能直接显示发出去的文本，让我实时调整。再加上界面我想美化一下，设置页分类有点乱，配对也想加个手动输配对码的方式，我就基于VoiceBridge把这些全改了一遍，放到个人GitHub上叫[VoiceBridge-CC](https://github.com/hllqkb/VoiceBridge-CC)。
 
-## Why
+## 这是什么
 
-Desktop dictation is often mediocre, but your phone keyboard's voice input is excellent in dozens of languages. VoiceBridge connects the two: **dictate on the phone, get the text on the computer** – into ChatGPT, Claude, Gemini, Cursor, VS Code, a terminal, WeChat, Notes… anything with a text cursor.
+Mac上跑一个菜单栏小程序，在局域网里开一个网页。手机浏览器打开这个网页，在输入框里直接用手机输入法的语音说话，豆包、讯飞、微信输入法、系统键盘都行，识别出的文字会发到Mac并粘贴到当前光标处。手机不用装App，全程只走局域网，没有云端，也没有账号。
 
-- 📱 **Nothing to install on the phone** – it's a web page, scanned from a QR code.
-- 🎙️ **Uses your phone keyboard's own voice input** – accuracy, punctuation and mixed-language dictation you already trust.
-- 🔒 **LAN only** – no cloud, no account, no telemetry. Protected by a random pairing code.
-- ⚡ **One tap to paste, one tap to send** – "Send" presses Enter for you, so you can run a whole conversation by voice.
-- 🌍 **20 languages built in (with RTL Arabic)** – phone page and Mac/Windows desktop UI automatically match your device language, with a manual switcher on the phone.
-- 🖥️ **macOS and Windows**, tiny native tray / menu-bar app.
+这个版本只支持macOS 12及以上。原版的Windows代码还在仓库里，但没跟着改，新页面和它不兼容，Windows用户请用原版[VoiceBridge](https://github.com/diegoyleowu/VoiceBridge)。界面语言只保留了简体中文和英文。
 
-<p align="center">
-  <img src="docs/phone-en.png" alt="VoiceBridge phone page" width="300">
-</p>
+![手机主界面](docs/screens/07-main-light.png)
 
-## How it works
+## 和原版VoiceBridge的区别
 
-```text
- phone keyboard mic ──► phone browser ──(Wi-Fi, HTTP + pairing code)──► VoiceBridge on your computer
-                                                                             │
-                                          sets clipboard, then presses Ctrl/⌘+V (and Enter on "Send")
-                                                                             ▼
-                                                                focused input box on your computer
-```
+- 自动输入：说完话停顿一下就会自动发到电脑，停顿时间有0.5秒、0.8秒、1.2秒、2秒四档可选。设置里可以关掉，关掉后手点页面上的输入到电脑按钮发送。
+- 在手机上改已经发出去的字：手机页面下方会显示电脑上的文字，直接在手机上改，大约0.3秒后电脑上同步改掉。做法是Mac端记住这一段发过的文字，算出改了哪几个字，自动按方向键和退格键，再粘贴新字，最后把光标移回末尾。切换程序或窗口、按了回车发送、点结束本段、10分钟不动，这一段就会结束并变成只读的历史，历史里的内容可以复制或放回输入框。
+- 连接更稳：从每秒新建一次连接改成一条WebSocket长连接，2秒一次心跳，断了自动快速重连。断线期间说的话先排队，连上后补发，不丢也不重复。断开5秒内界面不变，之后显示重连中，20秒后才显示未连接。
+- 修了一个重启问题：原版重启后端口会被占大约30秒才能再连上，现在重启后1秒内就能连。
+- 不扫码也能配对：Mac的配对窗口和菜单里都会显示链接和6位配对码，都能一键复制。手机浏览器直接输入链接，打开后输配对码就能连。配对码只在Mac上打开配对窗口或菜单后的10分钟内有效，1分钟内输错5次锁60秒。重置配对会换新码和新密钥，已连的手机全部断开。
+- 还原剪贴板：粘贴后大约过1.2秒，会自动把你原来的剪贴板内容放回去，设置里可关。
+- 重新设计的界面：米白底配赤陶色主按钮，跟随系统深色模式。主屏只放输入和发送，把语言、自动输入、连接信息、诊断这些放进设置面板，按输入、连接、通用、诊断分成四组。Mac配对窗口也重新排了版。
+- 连接诊断：每次断线的细节都会写进`~/Library/Logs/VoiceBridge.log`，方便查原因。
 
-## Quick start
+![设置面板](docs/screens/08-settings-light.png)
 
-1. Download the latest build from **[Releases](../../releases/latest)**:
+![Mac配对窗口](docs/screens/mac-window-with-code-light.png)
 
-   | System | File |
-   | --- | --- |
-   | Windows 10/11 (x64) | `VoiceBridge-windows-x64.zip` |
-   | macOS 12+ | `VoiceBridge-macos.zip` |
+## 安装
 
-2. Start VoiceBridge. A QR code appears (tray / menu-bar icon → *Pair phone*).
-3. Put your phone and computer on the **same Wi-Fi**, scan the QR code, open the link.
-4. Click an input box on your computer, tap the text area on the phone, press the 🎤 on the phone keyboard and talk.
-5. Tap **Type on computer**. Tap **Send (Enter)** to submit.
-
-<details>
-<summary><b>Windows notes</b></summary>
-
-- Windows Firewall asks the first time: allow **Private networks**, otherwise the phone can't connect.
-- SmartScreen may warn because the app isn't code-signed: **More info → Run anyway**.
-- If the foreground app runs *as administrator*, Windows blocks simulated keys; the text is then only copied and you press `Ctrl+V` yourself.
-- Tray menu: pair phone, start at login, reset pairing, quit.
-- Status: **beta** – the Windows build is new, please [report issues](../../issues).
-</details>
-
-<details>
-<summary><b>macOS notes</b></summary>
-
-- The app isn't notarized: **right-click → Open** the first time.
-- Allow *local network* access when asked.
-- Enable VoiceBridge in *System Settings → Privacy & Security → Accessibility* so it can press ⌘V / Return. Without it, text is only copied to the clipboard.
-</details>
-
-## FAQ
-
-**Does it work over mobile data or outside my home?** No, by design: the phone and the computer must be on the same local network.
-
-**Which phones work?** Any phone with a browser and a voice-capable keyboard – Android (Gboard, vivo/Xiaomi/Huawei keyboards, iFlytek, WeChat keyboard…) and iPhone.
-
-**Is my voice sent to your server?** There is no server. Speech recognition is done by your phone keyboard; VoiceBridge only receives the resulting text over your LAN.
-
-**How is this different from KDE Connect / Remote Mouse?** Those need an app on the phone and are built around remote control. VoiceBridge is a single-purpose "phone dictation → computer cursor" tool that works from a browser.
-
-**It pastes into the wrong window / doesn't paste.** It pastes into the window that has focus on the computer when you tap the button. Finder, the desktop and system dialogs are excluded; in that case the text is only copied.
-
-## Security
-
-VoiceBridge opens a small HTTP server on your LAN (port `48627`) that can paste text and press Enter on your computer:
-
-- Requests must carry the random **pairing code** from the QR code (`X-Pair` header), and wrong `Host` / `Origin` headers are rejected.
-- Don't share screenshots of the QR code. Use *Reset pairing* to invalidate all phones.
-- Traffic is plain HTTP. **Only use it on Wi-Fi you trust**, not on public networks.
-- It never reads your screen or files; it only writes the clipboard and simulates Ctrl/⌘+V and Enter.
-
-## Build from source
+目前没有打包好的下载，需要自己编译，电脑上要有Xcode命令行工具（`swiftc`）：
 
 ```bash
-# Windows exe (cross-compiles from any OS with Go installed)
-GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui -s -w" -o dist/VoiceBridge.exe ./windows
-
-# macOS app (needs Xcode command line tools)
-./mac/build.sh
+git clone https://github.com/hllqkb/VoiceBridge-CC.git
+cd VoiceBridge-CC
+bash mac/build.sh 0.5.0
+cp -R dist/VoiceBridge.app /Applications/
+open /Applications/VoiceBridge.app
 ```
 
-| Folder | What |
-| --- | --- |
-| `web/` | Phone page (`index.html`) and desktop translations (`desktop.json`) in 20 languages |
-| `mac/` | Swift menu-bar app |
-| `windows/` | Go tray app |
+打开程序后，去系统设置里的隐私与安全性，点开辅助功能，把VoiceBridge打开。不开这个权限的话，只能把字复制到剪贴板，得自己按Command+V粘贴。
 
-Pushing a `v*` tag builds both apps on GitHub Actions and attaches them to a release.
+每次重新编译后ad-hoc签名都会变，辅助功能授权也会跟着失效。想让授权一直有效，可以在钥匙串里建一个自签名的代码签名证书，编译时用环境变量`VB_SIGN_ID`指定它：
 
-## Supported languages
+```bash
+VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.5.0
+```
 
-English, 简体中文, 繁體中文, Español, Português, Français, Deutsch, Italiano, Русский, Українська, Polski, Nederlands, Türkçe, العربية (RTL), हिन्दी, Bahasa Indonesia, Tiếng Việt, ไทย, 日本語, 한국어.
+## 使用
 
-## Roadmap
+- 手机和Mac连同一个Wi-Fi。
+- 点Mac菜单栏的麦克风图标，打开配对窗口。
+- 手机扫码，或者在手机浏览器里输入链接，打开后再输配对码。
+- 在Mac上先点一下要输入文字的地方。
+- 在手机网页的输入框里，按住输入法的麦克风说话。
 
-- [x] Localized phone & desktop UI (20 languages, RTL support)
-- [ ] Linux support
-- [ ] Optional HTTPS / one-time pairing for extra safety
-- [ ] App allow/deny list
+程序用到两个端口：网页走48627端口，长连接走48628端口。
 
-Ideas and pull requests are very welcome.
+## 已知限制
 
-## License
+- 改字的前提是Mac上的光标还停在这段字的末尾。要是你在电脑上点了别处或者自己打了字，改动就会落到错的位置。
+- 终端里的多行文字和一些表情符号，方向键不一定一格走一个字，可能会改歪。
+- 手机和电脑必须在同一个局域网。有些公共场所的Wi-Fi禁止设备之间互相访问，这时连不上，可以开手机热点试试。
+- 局域网里用的是http，不加密，靠配对密钥防止别人乱发。
 
-[MIT](LICENSE)
+## 致谢与协议
 
-If VoiceBridge saves you time, a ⭐ on GitHub helps others find it.
+本项目基于diegoyleowu开源的[VoiceBridge](https://github.com/diegoyleowu/VoiceBridge)修改而来，感谢原作者做出的好工具。
+
+代码采用MIT协议开源，保留原作者diegoyleowu的版权声明，另加我（hllqkb）的修改版权声明。
