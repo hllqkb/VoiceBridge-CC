@@ -1,5 +1,5 @@
 // Unit tests for EditPlan.swift and WindowState.swift.
-// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
+// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
 import Foundation
 
 var failures = 0
@@ -124,6 +124,35 @@ expect("position: on screen kept", usableTopLeft(CGPoint(x: 100, y: 800), size: 
 expect("position: display gone", usableTopLeft(CGPoint(x: 2000, y: 800), size: size, screens: [screen]) == nil)
 expect("position: title strip above the screen", usableTopLeft(CGPoint(x: 100, y: 1200), size: size, screens: [screen]) == nil)
 expect("position: on a second display", usableTopLeft(CGPoint(x: 1600, y: 600), size: size, screens: [screen, CGRect(x: 1440, y: 0, width: 1920, height: 1080)]) != nil)
+
+// Window switcher: target ids, stale-window matching, iTerm2 listing.
+expect("target: app round trip", decodeTarget(encodeTarget(.app(pid: 4242))) == .app(pid: 4242))
+let wt = SwitchTarget.window(pid: 77, index: 2, hash: titleHash("README.md"))
+expect("target: window round trip", decodeTarget(encodeTarget(wt)) == wt)
+expect("target: session round trip", decodeTarget("s:w0t1p0-9A7B") == .session(id: "w0t1p0-9A7B"))
+expect("target: hash is 6 hex digits and stable", titleHash("claude") == titleHash("claude") && titleHash("").count == 6 && titleHash("标题").allSatisfy { $0.isHexDigit })
+expect("target: different titles differ", titleHash("a.swift") != titleHash("b.swift"))
+for bad in ["", "x:1", "a:", "a:0", "a:-3", "a:1:2", "w:1:0", "w:1:0:zzzzzz", "w:1:-1:abcdef", "w:1:0:abc", "s:", "s:a b", "s:x\"y", "s:a\n", "s:" + String(repeating: "a", count: 81)] {
+    expect("target: rejects \(bad.debugDescription.prefix(18))", decodeTarget(bad) == nil)
+}
+// A quote in a session id must never reach the script text.
+expect("iterm: select script refuses unsafe ids", iTermSelectScript(sessionID: "x\" then do shell script \"") == nil)
+expect("iterm: select script embeds a safe id once", (iTermSelectScript(sessionID: "ABC-123") ?? "").components(separatedBy: "\"ABC-123\"").count == 2)
+let titles = ["main.swift", "README.md", "README.md", "notes"]
+expect("window: same position, same title", pickWindow(index: 3, hash: titleHash("notes"), titles: titles) == 3)
+expect("window: moved, unique title found", pickWindow(index: 0, hash: titleHash("notes"), titles: titles) == 3)
+expect("window: same position wins among equal titles", pickWindow(index: 2, hash: titleHash("README.md"), titles: titles) == 2)
+expect("window: moved and ambiguous is stale", pickWindow(index: 0, hash: titleHash("README.md"), titles: titles) == nil)
+expect("window: closed is stale", pickWindow(index: 1, hash: titleHash("gone"), titles: titles) == nil)
+expect("window: index past the end falls back to title", pickWindow(index: 9, hash: titleHash("main.swift"), titles: titles) == 0)
+let listing = "current\tS-2\n101\t1\tS-1\tclaude: search rank\n101\t2\tS-2\tclaude: voicebridge\n101\t2\tS-3\ttail -f log\n102\t1\tS-4\t\n\nbroken line\n102\tx\tS-5\tbad tab\n102\t2\tbad id!\tname\n103\t1\tS-6\tname\twith\ttabs\r\n"
+let sessions = parseITermSessions(listing)
+expect("iterm: valid lines only", sessions.map { $0.id } == ["S-1", "S-2", "S-3", "S-4", "S-6"])
+expect("iterm: windows numbered in listing order", sessions.map { $0.window } == [1, 1, 1, 2, 3])
+expect("iterm: tabs and panes", sessions.map { $0.tab } == [1, 2, 2, 1, 1] && sessions.map { $0.pane } == [1, 1, 2, 1, 1] && sessions.map { $0.panes } == [1, 2, 2, 1, 1])
+expect("iterm: current session marked", sessions.filter { $0.current }.map { $0.id } == ["S-2"])
+expect("iterm: empty name gets a placeholder, tabs in names kept", sessions[3].name == "-" && sessions[4].name == "name\twith\ttabs")
+expect("iterm: empty listing", parseITermSessions("").isEmpty && parseITermSessions("current\tS-1\n").isEmpty)
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
