@@ -930,20 +930,21 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                    "Cache-Control: no-store","X-Frame-Options: DENY","Referrer-Policy: no-referrer","Connection: close"]+extra
         c.send(content:Data((lines.joined(separator:"\r\n")+"\r\n\r\n").utf8)+data,completion:.contentProcessed{_ in c.cancel()})
     }
-    /// Static files. "/" is the setup page over http and the app itself over https.
+    /// Static files. "/" is the app on both ports.
     func serveFile(_ c:NWConnection,_ path:String,_ query:String,secure:Bool)->Bool {
         switch path {
-        case "/","/index.html":
-            if secure || path=="/index.html" {reply(c,page,200,"text/html")}
-            else {reply(c,Data(String(decoding:landingPage,as:UTF8.self).replacingOccurrences(of:"__TLS__",with:tlsIdentity != nil ? "1":"0").utf8),200,"text/html")}
-        case "/app":
+        case "/","/index.html","/app":
+            // Plain http is the default way in; /app is kept for links from earlier builds.
             reply(c,page,200,"text/html")
+        case "/setup":
+            // Optional: how to install the certificate so the phone can use https.
+            reply(c,Data(String(decoding:landingPage,as:UTF8.self).replacingOccurrences(of:"__TLS__",with:tlsIdentity != nil ? "1":"0").utf8),200,"text/html")
         case "/ca.crt":
             guard let caData else{return false}
             // Android saves it as a file to install from Settings; iOS wants it inline to offer the profile.
             reply(c,caData,200,"application/x-x509-ca-cert",extra:query.contains("inline") ? []:["Content-Disposition: attachment; filename=\"VoiceBridge-CA.crt\""])
         case "/ping":
-            // The setup page (http origin) asks this over https to learn whether the phone trusts the certificate.
+            // Pages on the http origin ask this over https to learn whether the phone trusts the certificate.
             reply(c,json(["ok":true]),200,"application/json",extra:["Access-Control-Allow-Origin: http://\(ip):\(port)"])
         case "/manifest.webmanifest":
             reply(c,webManifest,200,"application/manifest+json")

@@ -22,9 +22,11 @@ let id = 0; const nid = () => 'q' + Date.now() + '-' + (++id);
 
 // --- https / wss ---
 let r = await fetch(H + '/'); let body = await r.text();
-ok('http / is the setup page, not the app', r.status === 200 && body.includes('id="download"') && !body.includes('id="draft"'));
+ok('http / is the app (plain http is the default)', r.status === 200 && body.includes('id="draft"'));
+r = await fetch(H + '/setup'); body = await r.text();
+ok('http /setup is the https setup page', r.status === 200 && body.includes('id="download"') && !body.includes('id="draft"'));
 r = await fetch(H + '/app'); body = await r.text();
-ok('http /app is the app (plain mode)', body.includes('id="draft"'));
+ok('http /app still works for old links', body.includes('id="draft"'));
 r = await fetch(T + '/'); body = await r.text();
 ok('https / is the app', r.status === 200 && body.includes('id="draft"') && body.includes('rel="manifest"'));
 r = await fetch(H + '/ca.crt');
