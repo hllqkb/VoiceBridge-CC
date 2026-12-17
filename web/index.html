@@ -140,6 +140,12 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 .swnote .btn{margin-top:8px}
 .sheet .group+.group{margin-top:10px}
 #swState{margin:14px 8px 10px;font-size:13.5px;color:var(--muted);min-height:20px}
+.btn.round{width:40px;height:40px;padding:0;display:grid;place-items:center}
+.btn.round svg{width:19px;height:19px}
+.btn.round.spin{color:var(--accent);border-color:var(--accent-hi)}
+.btn.round.spin svg{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.btn.round.spin svg{animation-duration:4s}}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .field{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:15px;outline:none}
 .field:focus{border-color:var(--accent-hi)}
@@ -220,6 +226,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 <div class="item"><div class="t"><b data-i="secTitle"></b><small id="secSub"></small></div><a class="btn" id="secBtn" data-i="secBtn" hidden></a></div>
 <div class="item"><div class="t"><b data-i="awake"></b><small id="awakeSub"></small></div><button class="switch" id="awakeSwitch" role="switch"></button></div>
 <div class="item"><div class="t"><b data-i="reconnectTitle"></b><small data-i="reconnectSub"></small></div><button class="btn" id="reconnect" data-i="reconnectNow"></button></div>
+<div class="item"><div class="t"><b data-i="restartTitle"></b><small id="restartSub"></small></div><button class="btn round" id="restart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button></div>
 <div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div><button class="btn" id="repairBtn" data-i="repairBtn"></button></div>
 </div>
 <h3 data-i="gGeneral"></h3>
@@ -260,7 +267,7 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
  connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
  pairTitle:'连接电脑',pairLead:'输入电脑上显示的 6 位配对码',pairGo:'连接',pairCancel:'返回',pairStep1:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对',pairStep2:'把窗口里的配对码输入到上面',pairAlt:'也可以直接用手机扫窗口里的二维码。',
- pairChecking:'正在连接',pairNet:'连不上电脑，请确认手机和电脑在同一个 Wi-Fi',pair_wrong:'配对码不对，还可以再试 {n} 次',pair_locked:'错误次数太多，请 {n} 秒后再试',pair_closed:'请先在电脑上打开配对窗口，再输入配对码',reconnectTitle:'重新连接',reconnectSub:'连接卡住时，手动重连一次',reconnectNow:'重连',
+ pairChecking:'正在连接',pairNet:'连不上电脑，请确认手机和电脑在同一个 Wi-Fi',pair_wrong:'配对码不对，还可以再试 {n} 次',pair_locked:'错误次数太多，请 {n} 秒后再试',pair_closed:'请先在电脑上打开配对窗口，再输入配对码',restartTitle:'重启电脑端',restartSub:'连接或输入不正常时试试。配对和设置都会保留',restartGoing:'正在重启，稍后会自动连上',restartDone:'已重启并重新连上',restartLate:'还没等到电脑端回来，请看一下电脑上的 VoiceBridge 是否在运行',restartOffline:'还没连上电脑，没法从手机重启',reconnectTitle:'重新连接',reconnectSub:'连接卡住时，手动重连一次',reconnectNow:'重连',
  language:'语言',version:'版本',diagTitle:'连接记录',diagSub:'本次重连 {n} 次，待上传 {m} 条',viaWs:'长连接',viaHttp:'备用通道',none:'无',
  will_paste:'将输入到 {arg}',no_autopaste:'当前窗口不支持自动粘贴，文字会复制到电脑，请在电脑上按 Command+V',no_ax:'电脑未开启辅助功能，文字会复制到电脑，请在电脑上按 Command+V',
  pasted:'已输入到 {arg}',copied:'已复制到电脑，请在电脑上按 Command+V',edited:'修改已同步到 {arg}',enter_pressed:'已按回车',session_closed:'已结束本段，之后的文字另起一段',
@@ -289,7 +296,7 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
  connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
  pairTitle:'Connect to your computer',pairLead:'Enter the 6-digit pairing code shown on the computer',pairGo:'Connect',pairCancel:'Back',pairStep1:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone',pairStep2:'Type the pairing code from that window above',pairAlt:'You can also scan the QR code in that window.',
- pairChecking:'Connecting',pairNet:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi',pair_wrong:'Wrong code, {n} tries left',pair_locked:'Too many wrong tries, wait {n} seconds',pair_closed:'Open the pairing window on the computer first, then enter the code',reconnectTitle:'Reconnect',reconnectSub:'Use this if the connection seems stuck',reconnectNow:'Reconnect',
+ pairChecking:'Connecting',pairNet:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi',pair_wrong:'Wrong code, {n} tries left',pair_locked:'Too many wrong tries, wait {n} seconds',pair_closed:'Open the pairing window on the computer first, then enter the code',restartTitle:'Restart the computer app',restartSub:'Try this when connecting or typing misbehaves. Pairing and settings are kept',restartGoing:'Restarting; it reconnects by itself in a moment',restartDone:'Restarted and connected again',restartLate:'The computer app has not come back yet; check that VoiceBridge is running on the computer',restartOffline:'Not connected, so it cannot be restarted from the phone',reconnectTitle:'Reconnect',reconnectSub:'Use this if the connection seems stuck',reconnectNow:'Reconnect',
  language:'Language',version:'Version',diagTitle:'Connection log',diagSub:'{n} reconnects this visit, {m} to upload',viaWs:'live channel',viaHttp:'fallback channel',none:'none',
  will_paste:'Will type into {arg}',no_autopaste:'This window cannot auto-paste; text is copied to the computer, press Command+V there',no_ax:'Accessibility is off on the computer; text is copied, press Command+V there',
  pasted:'Typed into {arg}',copied:'Copied to the computer, press Command+V there',edited:'Edit synced to {arg}',enter_pressed:'Enter pressed',session_closed:'Ended. New text starts a new entry.',
@@ -636,7 +643,7 @@ function mergeHist(list){
 }
 function applyState(s){
  if(!s)return;
- st=s;renderPhraseRow();
+ st=s;renderPhraseRow();checkRestart();
  const ss=s.sess;
  if(!ss){if(live)endLive(live.sid.startsWith(s.boot+'-')?'switched':'restart')}
  else if(!live||live.sid!==ss.sid){
@@ -1016,7 +1023,7 @@ function renderSettings(){
  const canWake='wakeLock' in navigator;
  el('awakeSwitch').setAttribute('aria-checked',keepAwake&&canWake?'true':'false');el('awakeSwitch').setAttribute('aria-label',S.awake);el('awakeSwitch').disabled=!canWake;
  el('awakeSub').textContent=!canWake?S.awakeNeed:!keepAwake?S.awakeOff:wlState.startsWith('fail')?S.awakeFail:S.awakeOn;
- renderPhraseEditor();
+ renderPhraseEditor();renderRestart();
  const clip=!st||st.clip!==false;el('clipSwitch').setAttribute('aria-checked',clip?'true':'false');el('clipSwitch').setAttribute('aria-label',S.clipRestore);el('clipSwitch').disabled=!link;
  el('ver').textContent=APP_VERSION;
  el('diagSub').textContent=S.diagSub.replace('{n}',reconnects).replace('{m}',diag.length);
@@ -1035,6 +1042,27 @@ el('autoSwitch').onclick=()=>{autoOn=!autoOn;LS.set('auto',autoOn);if(autoOn)sch
 el('clipSwitch').onclick=()=>{const want=!(st&&st.clip!==false);transport({a:'set',restoreClipboard:want},4000).then(r=>{if(r.st)applyState(r.st);renderSettings()}).catch(()=>{})};
 el('awakeSwitch').onclick=()=>{keepAwake=!keepAwake;LS.set('awake',keepAwake);syncWake().then(renderSettings);renderSettings()};
 el('delaySeg').onclick=e=>{const b=e.target.closest('[data-ms]');if(!b)return;autoDelay=+b.dataset.ms;LS.set('autoDelay',autoDelay);renderSettings()};
+// Restart the computer app: it answers, quits and comes back; the page reconnects as after any blip.
+// `boot` in the state changes with every launch, which is how the page knows it is the new one.
+let restartState='',restartBoot='',restartTimer=0,restartClear=0;
+function setRestart(state){
+ restartState=state;clearTimeout(restartClear);
+ if(state!=='going')clearTimeout(restartTimer);
+ if(state==='done'||state==='offline')restartClear=setTimeout(()=>setRestart(''),4000);
+ renderRestart();
+}
+function renderRestart(){
+ el('restart').classList.toggle('spin',restartState==='going');el('restart').setAttribute('aria-label',S.restartTitle);
+ el('restartSub').textContent=restartState==='going'?S.restartGoing:restartState==='done'?S.restartDone:restartState==='late'?S.restartLate:restartState==='offline'?S.restartOffline:S.restartSub;
+}
+function checkRestart(){if(restartState==='going'&&link&&st&&st.boot&&st.boot!==restartBoot)setRestart('done')}
+el('restart').onclick=()=>{
+ if(restartState==='going')return;
+ if(!link||!st){setRestart('offline');return}
+ restartBoot=st.boot;setRestart('going');
+ restartTimer=setTimeout(()=>{if(restartState==='going')setRestart('late')},20000);
+ transport({a:'restart'},4000).catch(()=>{});
+};
 el('reconnect').onclick=()=>{if(link==='ws')kill('manual_reconnect');else wake();renderSettings()};
 el('copyDiag').onclick=()=>copyText(JSON.stringify({version:APP_VERSION,link:link||'none',rtt:lastRtt,reconnects,ua:navigator.userAgent,events:seen},null,1),S.copyDone);
 el('lang').onclick=e=>{const b=e.target.closest('[data-lang]');if(!b)return;lang=b.dataset.lang;try{localStorage.setItem('lang',lang)}catch{}applyLang()};
