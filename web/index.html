@@ -1,141 +1,566 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#f2f5f3"><link rel="icon" href="/mic.png" sizes="512x512" type="image/png"><link rel="apple-touch-icon" href="/mic.png"><title>VoiceBridge</title>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#F5F4EE" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1F1E1D" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark"><link rel="icon" href="/mic.png" sizes="512x512" type="image/png"><link rel="apple-touch-icon" href="/mic.png"><title>VoiceBridge</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f2f5f3;color:#102c28;font:16px/1.55 system-ui,sans-serif}main{max-width:590px;margin:auto;padding:clamp(14px,5vh,48px) 18px 16px}header,nav,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}h1{font-size:23px;display:flex;align-items:center;gap:10px;margin:0}svg{width:32px;color:#007663}small,output,#state{font-size:14px;color:#526661}#state{max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#state:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#a36c15;margin-inline-end:7px}.ok:before{background:#09865a!important}section{background:white;margin:22px 0 14px;border:1px solid #d3e0dc;border-radius:20px;padding:16px 15px 6px;box-shadow:0 5px 25px #153e3007}section:focus-within{border-color:#248771}textarea{resize:none;width:100%;height:clamp(138px,32dvh,330px);font:inherit;font-size:19px;line-height:1.6;color:inherit;outline:none;border:none;background:transparent;padding:0}textarea::placeholder{color:#647571}button{font:inherit;color:#15584c;border:0;border-radius:14px;background:transparent;min-height:46px;padding:0 10px;cursor:pointer;touch-action:manipulation}button:active{background:#e1ede7}button:disabled{opacity:.48;cursor:default}nav{border-top:1px solid #e8eeeb;padding-top:3px}nav div{display:flex}footer button{background:#dfeae6;font-weight:600;flex:1;min-height:54px}#paste{flex:1.8;background:#006957;color:white}output{display:block;margin-top:14px;min-height:43px}p{margin:8px 0;color:#526661;font-size:14px}#restore{padding:0;min-height:36px}.lang{display:flex;align-items:center;gap:6px;margin-top:14px}.lang select{font:inherit;color:#15584c;background:#e5efec;border:1px solid #d3e0dc;border-radius:10px;padding:4px 10px;cursor:pointer}[hidden]{display:none!important}@media(max-height:560px){main{padding-top:8px}section{margin:8px 0}textarea{height:25dvh}output{margin:6px 0;min-height:24px}p:not(.lang){display:none}}
-</style>
-<main><header><h1><img src="/mic.png" width="32" height="32" style="border-radius:9px" alt="">VoiceBridge</h1><span id="state"></span></header>
-<section><textarea id="draft" dir="auto" data-i="placeholder"></textarea>
-<nav><small id="count"></small><div><button id="undo" data-i="undo"></button><button id="clear" data-i="clear"></button><button id="newline" data-i="newline"></button></div></nav></section>
-<footer><button id="paste" data-i="paste" disabled></button><button id="send" data-i="send" disabled></button></footer>
-<output id="msg" role="status"></output><button id="restore" data-i="restore" hidden></button>
-<p data-i="hint"></p>
-<p class="lang"><span aria-hidden="true">🌐</span> <select id="lang" aria-label="Language"></select></p></main>
+:root{--bg:#F5F4EE;--surface:#FDFCFA;--sunken:#EFEDE4;--ink:#1F1E1D;--ink2:#3D3929;--muted:#73726C;--faint:#A19E94;--line:#E4E1D6;--accent:#C96442;--accent-hi:#D97757;--accent-soft:#F4E4DB;--on-accent:#FFFDF9;--ok:#5F8B5A;--wait:#C08A2E;--shadow:0 1px 2px rgba(61,57,41,.04),0 8px 28px rgba(61,57,41,.07);
+--serif:ui-serif,"New York","Iowan Old Style","Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;--sans:system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#1F1E1D;--surface:#2A2927;--sunken:#262523;--ink:#F5F4EE;--ink2:#DEDBD0;--muted:#A6A39A;--faint:#7C7A72;--line:#3D3C38;--accent:#D97757;--accent-hi:#E08A6D;--accent-soft:#43302A;--on-accent:#1F1E1D;--ok:#8DB588;--wait:#D4A650;--shadow:0 1px 2px rgba(0,0,0,.2),0 10px 30px rgba(0,0,0,.28)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans)}
+main{max-width:580px;margin:auto;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 2px 16px}
+h1{font:600 25px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;align-items:center;gap:10px}
+.logo{width:30px;height:30px;display:block;flex:none}
+h2{font:600 18px/1.3 var(--serif);margin:0;color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:8px;max-width:56%;padding:7px 13px 7px 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:13px;line-height:1.2;color:var(--ink2)}
+.pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint);transition:background .3s}
+.pill.ok i{background:var(--ok)}
+.pill.wait i{background:var(--wait);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);transition:border-color .2s}
+.card:focus-within{border-color:var(--accent-hi)}
+textarea{display:block;resize:none;width:100%;font:inherit;font-size:18px;line-height:1.6;color:inherit;outline:none;border:none;background:transparent;padding:0;margin:0}
+textarea::placeholder{color:var(--faint)}
+.composer{padding:18px 18px 6px}
+#draft{min-height:104px;max-height:34dvh}
+.tools{display:flex;align-items:center;gap:2px;margin-top:8px;border-top:1px solid var(--line);padding-top:2px}
+.tools small{flex:1;color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button:disabled{opacity:.42;cursor:default}
+.text{color:var(--muted);font-size:14px;min-height:44px;padding:0 10px;border-radius:12px}
+.text:active:not(:disabled){background:var(--sunken)}
+.actions{display:flex;gap:10px;margin:14px 0 10px}
+.big{min-height:56px;border-radius:18px;font-weight:600;font-size:17px;padding:0 14px;transition:transform .08s,background .15s}
+.big:active:not(:disabled){transform:scale(.985)}
+#paste{flex:1.7;background:var(--accent);color:var(--on-accent);box-shadow:0 6px 18px rgba(201,100,66,.26)}
+#paste:active:not(:disabled){background:var(--accent-hi)}
+#paste:disabled{box-shadow:none}
+#send{flex:1;background:var(--surface);color:var(--ink2);border:1px solid var(--line)}
+#msg{min-height:22px;margin:0 4px;color:var(--muted);font-size:14px;line-height:1.5}
+#msg.good{color:var(--ok)}#msg.note{color:var(--wait)}
+.sec{margin-top:26px}
+.sec-head{display:flex;align-items:center;gap:10px;margin:0 4px 10px}
+.sec-head .grow{flex:1}
+.tag{font-size:12px;line-height:1;padding:5px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.tag.dim{background:var(--sunken);color:var(--muted)}
+.live{padding:16px 18px 8px}
+#sess{font-size:17px;max-height:46dvh;min-height:28px}
+.foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;border-top:1px solid var(--line);min-height:40px}
+.foot small{color:var(--faint);font-size:13px}
+#pending{margin:12px 0 0;padding:0;list-style:none}
+#pending li{display:flex;gap:8px;align-items:baseline;padding:10px 14px;margin-top:6px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:15px}
+#pending li b{flex:none;font-weight:500;font-size:12px;color:var(--wait)}
+#pending li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.old{padding:14px 16px 6px;margin-top:10px;background:transparent;box-shadow:none}
+.old .meta{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12px;margin-bottom:8px}
+.old .meta .grow{flex:1}
+.old .body{color:var(--muted);font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;max-height:7.9em;overflow:hidden}
+.old.open .body{max-height:none}
+.old .row{display:flex;justify-content:flex-end;gap:2px;margin-top:4px}
+footer{margin-top:30px;padding:0 4px;color:var(--faint);font-size:13px;line-height:1.6}
+footer p{margin:0 0 14px;color:var(--muted)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--sunken);border:1px solid var(--line)}
+.seg button{min-height:32px;padding:0 12px;border-radius:9px;font-size:13px;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+[hidden]{display:none!important}
+@media(max-height:520px){header{padding-bottom:8px}h1{font-size:21px}#draft{min-height:66px}.actions{margin:8px 0 6px}.big{min-height:48px}.sec{margin-top:14px}}
+</style></head>
+<body><main>
+<header><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1><div id="conn" class="pill wait" role="status"><i></i><span id="connText"></span></div></header>
+<section class="card composer"><textarea id="draft" dir="auto" rows="3" data-ph="placeholder" autocapitalize="off"></textarea>
+<div class="tools"><small id="count"></small><button class="text" id="undo" data-i="undo"></button><button class="text" id="clear" data-i="clear"></button><button class="text" id="newline" data-i="newline"></button></div></section>
+<div class="actions"><button class="big" id="paste" data-i="paste" disabled></button><button class="big" id="send" data-i="send" disabled></button></div>
+<p id="msg" role="status"></p>
+<ul id="pending" hidden></ul>
+<section class="sec" id="liveSec" hidden>
+<div class="sec-head"><h2 data-i="liveTitle"></h2><span class="tag" id="liveTag"></span><span class="grow"></span><button class="text" id="endSession" data-i="endSession"></button></div>
+<div class="card live"><textarea id="sess" dir="auto" rows="1" autocapitalize="off"></textarea><div class="foot"><small id="sync"></small><small id="liveCount"></small></div></div>
+</section>
+<section class="sec" id="histSec" hidden>
+<div class="sec-head"><h2 data-i="histTitle"></h2><span class="grow"></span><button class="text" id="clearHist" data-i="clearHist"></button></div>
+<div id="hist"></div>
+</section>
+<footer><p data-i="hint"></p><div class="bar"><div class="seg" id="lang"><button data-lang="zh">中文</button><button data-lang="en">English</button></div><small id="ver"></small></div></footer>
+</main>
 <script>
-// ---- Languages ------------------------------------------------------------
+// ---- Strings (zh and en; every other phone language falls back to en) -----------
 const L={
-en:{n:'English',placeholder:'Tap here, then press the mic on your phone keyboard and talk',undo:'Undo',clear:'Clear',newline:'New line ↵',paste:'Type on computer',send:'Send (Enter)',restore:'Restore last',hint:'Click the target input box on your computer first. Keep talking for more text; “Send” presses Enter.',connecting:'Connecting',offline:'Not connected',connected:'Connected',unit:' chars',rescan:'Scan the pairing QR code on your computer again',failed:'Connection failed',scan:'Scan the pairing QR code on your computer',sameWifi:'Make sure phone and computer are on the same Wi-Fi',lost:'Connection lost. Check whether the computer received it before retrying.',aria:'Text input',
- will_paste:'Will paste into {arg}',no_autopaste:'This window can’t auto-paste · press {key}',no_ax:'Accessibility is off · press {key} on the computer',window_changed:'Computer is now on “{arg}” · tap again',pasted:'Pasted into {arg} · please check the text',copied:'Copied · press {key} on the computer to paste',expired:'Window changed or timed out · confirm on the computer',enter_pressed:'Enter pressed',too_fast:'Too fast, try again',split_text:'Please send shorter pieces',clipboard_busy:'Clipboard busy, try again',invalid:'Invalid request',bad_action:'Invalid action'},
-zh:{n:'简体中文',placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤销',clear:'清空',newline:'换行 ↵',paste:'输入到电脑',send:'发送消息',restore:'恢复上一段',hint:'先点选电脑上的目标输入框。输入后可继续说下一段，点「发送消息」才会模拟回车。',connecting:'连接中',offline:'未连接',connected:'已连接电脑',unit:' 字',rescan:'请重新扫描电脑上的配对码',failed:'连接失败',scan:'请扫描电脑上的配对码',sameWifi:'请确认手机与电脑使用同一 Wi-Fi',lost:'连接中断，请先看电脑是否已收到，再决定是否重试。',aria:'输入文字',
- will_paste:'将粘贴到 {arg} 当前输入框',no_autopaste:'当前窗口不支持自动粘贴 · 请按 {key}',no_ax:'未开辅助功能 · 输入后在电脑按 {key}',window_changed:'电脑当前窗口是「{arg}」，已同步，请再点一次',pasted:'已粘贴到 {arg}，请核对文字',copied:'已复制到电脑，请按 {key} 粘贴',expired:'窗口已切换或操作超时，请在电脑上确认发送',enter_pressed:'已按回车',too_fast:'操作太快，请稍等再试',split_text:'请分段输入',clipboard_busy:'剪贴板忙，请重试',invalid:'请求无效',bad_action:'无效操作'},
-'zh-TW':{n:'繁體中文',placeholder:'點這裡，再按手機鍵盤上的麥克風說話',undo:'復原',clear:'清空',newline:'換行 ↵',paste:'輸入到電腦',send:'傳送訊息',restore:'還原上一段',hint:'請先在電腦上點選目標輸入框。可以繼續說下一段，按「傳送訊息」才會按下 Enter。',connecting:'連線中',offline:'未連線',connected:'已連接電腦',unit:' 字',rescan:'請重新掃描電腦上的配對碼',failed:'連線失敗',scan:'請掃描電腦上的配對碼',sameWifi:'請確認手機與電腦連到同一個 Wi-Fi',lost:'連線中斷，請先確認電腦是否已收到，再決定是否重試。',aria:'輸入文字',
- will_paste:'將貼上到 {arg} 目前的輸入框',no_autopaste:'此視窗不支援自動貼上 · 請按 {key}',no_ax:'未開啟輔助使用 · 輸入後在電腦按 {key}',window_changed:'電腦目前的視窗是「{arg}」，已同步，請再點一次',pasted:'已貼上到 {arg}，請核對文字',copied:'已複製到電腦，請按 {key} 貼上',expired:'視窗已切換或操作逾時，請在電腦上確認傳送',enter_pressed:'已按下 Enter',too_fast:'操作太快，請稍後再試',split_text:'請分段輸入',clipboard_busy:'剪貼簿忙碌中，請重試',invalid:'請求無效',bad_action:'無效操作'},
-es:{n:'Español',placeholder:'Toca aquí y usa el micrófono del teclado del móvil para hablar',undo:'Deshacer',clear:'Borrar',newline:'Nueva línea ↵',paste:'Escribir en el ordenador',send:'Enviar (Enter)',restore:'Recuperar último',hint:'Primero haz clic en el cuadro de texto del ordenador. Sigue hablando para añadir más; «Enviar» pulsa Enter.',connecting:'Conectando',offline:'Sin conexión',connected:'Conectado',unit:' caracteres',rescan:'Vuelve a escanear el código QR del ordenador',failed:'Error de conexión',scan:'Escanea el código QR del ordenador',sameWifi:'Comprueba que el móvil y el ordenador estén en la misma red Wi-Fi',lost:'Conexión perdida. Comprueba si el ordenador lo recibió antes de reintentar.',aria:'Texto',
- will_paste:'Se pegará en {arg}',no_autopaste:'Esta ventana no admite pegado automático · pulsa {key}',no_ax:'Accesibilidad desactivada · pulsa {key} en el ordenador',window_changed:'El ordenador está ahora en «{arg}» · vuelve a pulsar',pasted:'Pegado en {arg} · revisa el texto',copied:'Copiado · pulsa {key} en el ordenador para pegar',expired:'La ventana cambió o caducó · confirma en el ordenador',enter_pressed:'Enter pulsado',too_fast:'Demasiado rápido, inténtalo de nuevo',split_text:'Envía fragmentos más cortos',clipboard_busy:'Portapapeles ocupado, inténtalo de nuevo',invalid:'Solicitud no válida',bad_action:'Acción no válida'},
-pt:{n:'Português',placeholder:'Toque aqui e use o microfone do teclado do celular para falar',undo:'Desfazer',clear:'Limpar',newline:'Nova linha ↵',paste:'Digitar no computador',send:'Enviar (Enter)',restore:'Restaurar último',hint:'Clique primeiro na caixa de texto do computador. Continue falando para adicionar mais; «Enviar» pressiona Enter.',connecting:'Conectando',offline:'Desconectado',connected:'Conectado',unit:' caracteres',rescan:'Escaneie novamente o QR code no computador',failed:'Falha na conexão',scan:'Escaneie o QR code no computador',sameWifi:'Verifique se o celular e o computador estão no mesmo Wi-Fi',lost:'Conexão perdida. Veja se o computador recebeu antes de tentar de novo.',aria:'Texto',
- will_paste:'Será colado em {arg}',no_autopaste:'Esta janela não permite colar automaticamente · pressione {key}',no_ax:'Acessibilidade desativada · pressione {key} no computador',window_changed:'O computador está agora em “{arg}” · toque de novo',pasted:'Colado em {arg} · confira o texto',copied:'Copiado · pressione {key} no computador para colar',expired:'A janela mudou ou expirou · confirme no computador',enter_pressed:'Enter pressionado',too_fast:'Rápido demais, tente de novo',split_text:'Envie trechos menores',clipboard_busy:'Área de transferência ocupada, tente de novo',invalid:'Solicitação inválida',bad_action:'Ação inválida'},
-fr:{n:'Français',placeholder:'Touchez ici, puis utilisez le micro du clavier de votre téléphone',undo:'Annuler',clear:'Effacer',newline:'Nouvelle ligne ↵',paste:'Saisir sur l’ordinateur',send:'Envoyer (Entrée)',restore:'Restaurer le dernier',hint:'Cliquez d’abord dans la zone de saisie de l’ordinateur. Continuez à parler pour ajouter du texte ; « Envoyer » appuie sur Entrée.',connecting:'Connexion…',offline:'Non connecté',connected:'Connecté',unit:' caractères',rescan:'Scannez de nouveau le QR code sur l’ordinateur',failed:'Échec de la connexion',scan:'Scannez le QR code sur l’ordinateur',sameWifi:'Vérifiez que le téléphone et l’ordinateur sont sur le même Wi-Fi',lost:'Connexion perdue. Vérifiez si l’ordinateur a reçu le texte avant de réessayer.',aria:'Texte',
- will_paste:'Sera collé dans {arg}',no_autopaste:'Cette fenêtre n’accepte pas le collage automatique · appuyez sur {key}',no_ax:'Accessibilité désactivée · appuyez sur {key} sur l’ordinateur',window_changed:'L’ordinateur est maintenant sur « {arg} » · touchez à nouveau',pasted:'Collé dans {arg} · vérifiez le texte',copied:'Copié · appuyez sur {key} sur l’ordinateur pour coller',expired:'Fenêtre changée ou délai dépassé · confirmez sur l’ordinateur',enter_pressed:'Entrée pressée',too_fast:'Trop rapide, réessayez',split_text:'Envoyez des morceaux plus courts',clipboard_busy:'Presse-papiers occupé, réessayez',invalid:'Requête invalide',bad_action:'Action invalide'},
-de:{n:'Deutsch',placeholder:'Hier tippen, dann das Mikrofon der Handy-Tastatur benutzen und sprechen',undo:'Rückgängig',clear:'Leeren',newline:'Neue Zeile ↵',paste:'Am Computer eingeben',send:'Senden (Enter)',restore:'Letzten Text wiederherstellen',hint:'Klicke zuerst am Computer in das Eingabefeld. Sprich weiter, um mehr Text hinzuzufügen; „Senden“ drückt Enter.',connecting:'Verbinde …',offline:'Nicht verbunden',connected:'Verbunden',unit:' Zeichen',rescan:'Scanne den QR-Code am Computer erneut',failed:'Verbindung fehlgeschlagen',scan:'Scanne den QR-Code am Computer',sameWifi:'Handy und Computer müssen im selben WLAN sein',lost:'Verbindung unterbrochen. Prüfe am Computer, ob der Text ankam, bevor du es erneut versuchst.',aria:'Text',
- will_paste:'Wird in {arg} eingefügt',no_autopaste:'Dieses Fenster unterstützt kein automatisches Einfügen · drücke {key}',no_ax:'Bedienungshilfen aus · drücke {key} am Computer',window_changed:'Der Computer ist jetzt in „{arg}“ · bitte erneut tippen',pasted:'In {arg} eingefügt · bitte Text prüfen',copied:'Kopiert · drücke {key} am Computer zum Einfügen',expired:'Fenster gewechselt oder Zeit abgelaufen · am Computer bestätigen',enter_pressed:'Enter gedrückt',too_fast:'Zu schnell, bitte erneut versuchen',split_text:'Bitte kürzere Abschnitte senden',clipboard_busy:'Zwischenablage belegt, bitte erneut versuchen',invalid:'Ungültige Anfrage',bad_action:'Ungültige Aktion'},
-it:{n:'Italiano',placeholder:'Tocca qui, poi usa il microfono della tastiera del telefono per parlare',undo:'Annulla',clear:'Cancella',newline:'A capo ↵',paste:'Scrivi sul computer',send:'Invia (Invio)',restore:'Ripristina ultimo',hint:'Prima fai clic sulla casella di testo del computer. Continua a parlare per aggiungere testo; «Invia» preme Invio.',connecting:'Connessione…',offline:'Non connesso',connected:'Connesso',unit:' caratteri',rescan:'Scansiona di nuovo il QR code sul computer',failed:'Connessione non riuscita',scan:'Scansiona il QR code sul computer',sameWifi:'Controlla che telefono e computer siano sulla stessa rete Wi-Fi',lost:'Connessione persa. Controlla se il computer ha ricevuto il testo prima di riprovare.',aria:'Testo',
- will_paste:'Verrà incollato in {arg}',no_autopaste:'Questa finestra non supporta l’incolla automatico · premi {key}',no_ax:'Accessibilità disattivata · premi {key} sul computer',window_changed:'Il computer ora è su «{arg}» · tocca di nuovo',pasted:'Incollato in {arg} · controlla il testo',copied:'Copiato · premi {key} sul computer per incollare',expired:'Finestra cambiata o scaduta · conferma sul computer',enter_pressed:'Invio premuto',too_fast:'Troppo veloce, riprova',split_text:'Invia pezzi più brevi',clipboard_busy:'Appunti occupati, riprova',invalid:'Richiesta non valida',bad_action:'Azione non valida'},
-ru:{n:'Русский',placeholder:'Нажмите здесь и говорите через микрофон на клавиатуре телефона',undo:'Отменить',clear:'Очистить',newline:'Новая строка ↵',paste:'Ввести на компьютере',send:'Отправить (Enter)',restore:'Вернуть последнее',hint:'Сначала щёлкните по полю ввода на компьютере. Продолжайте говорить, чтобы добавить текст; «Отправить» нажимает Enter.',connecting:'Подключение…',offline:'Нет соединения',connected:'Подключено',unit:' симв.',rescan:'Отсканируйте QR-код на компьютере ещё раз',failed:'Не удалось подключиться',scan:'Отсканируйте QR-код на компьютере',sameWifi:'Телефон и компьютер должны быть в одной сети Wi-Fi',lost:'Соединение потеряно. Проверьте, получил ли компьютер текст, прежде чем повторять.',aria:'Текст',
- will_paste:'Будет вставлено в {arg}',no_autopaste:'Это окно не поддерживает автовставку · нажмите {key}',no_ax:'Универсальный доступ выключен · нажмите {key} на компьютере',window_changed:'Сейчас на компьютере «{arg}» · нажмите ещё раз',pasted:'Вставлено в {arg} · проверьте текст',copied:'Скопировано · нажмите {key} на компьютере, чтобы вставить',expired:'Окно сменилось или время истекло · подтвердите на компьютере',enter_pressed:'Enter нажат',too_fast:'Слишком быстро, повторите',split_text:'Отправляйте более короткие фрагменты',clipboard_busy:'Буфер обмена занят, повторите',invalid:'Неверный запрос',bad_action:'Неверное действие'},
-uk:{n:'Українська',placeholder:'Торкніться тут і говоріть через мікрофон на клавіатурі телефона',undo:'Скасувати',clear:'Очистити',newline:'Новий рядок ↵',paste:'Ввести на комп’ютері',send:'Надіслати (Enter)',restore:'Повернути останнє',hint:'Спершу клацніть поле введення на комп’ютері. Говоріть далі, щоб додати текст; «Надіслати» натискає Enter.',connecting:'Підключення…',offline:'Немає з’єднання',connected:'Підключено',unit:' симв.',rescan:'Відскануйте QR-код на комп’ютері ще раз',failed:'Не вдалося підключитися',scan:'Відскануйте QR-код на комп’ютері',sameWifi:'Телефон і комп’ютер мають бути в одній мережі Wi-Fi',lost:'З’єднання втрачено. Перевірте, чи комп’ютер отримав текст, перш ніж повторювати.',aria:'Текст',
- will_paste:'Буде вставлено в {arg}',no_autopaste:'Це вікно не підтримує автовставлення · натисніть {key}',no_ax:'Універсальний доступ вимкнено · натисніть {key} на комп’ютері',window_changed:'Зараз на комп’ютері «{arg}» · торкніться ще раз',pasted:'Вставлено в {arg} · перевірте текст',copied:'Скопійовано · натисніть {key} на комп’ютері, щоб вставити',expired:'Вікно змінилося або час вийшов · підтвердьте на комп’ютері',enter_pressed:'Enter натиснуто',too_fast:'Занадто швидко, спробуйте ще раз',split_text:'Надсилайте коротші фрагменти',clipboard_busy:'Буфер обміну зайнятий, спробуйте ще раз',invalid:'Недійсний запит',bad_action:'Недійсна дія'},
-pl:{n:'Polski',placeholder:'Dotknij tutaj i mów, używając mikrofonu na klawiaturze telefonu',undo:'Cofnij',clear:'Wyczyść',newline:'Nowa linia ↵',paste:'Wpisz na komputerze',send:'Wyślij (Enter)',restore:'Przywróć ostatni',hint:'Najpierw kliknij pole tekstowe na komputerze. Mów dalej, aby dodać tekst; „Wyślij” naciska Enter.',connecting:'Łączenie…',offline:'Brak połączenia',connected:'Połączono',unit:' znaków',rescan:'Zeskanuj ponownie kod QR na komputerze',failed:'Połączenie nie powiodło się',scan:'Zeskanuj kod QR na komputerze',sameWifi:'Telefon i komputer muszą być w tej samej sieci Wi-Fi',lost:'Utracono połączenie. Sprawdź, czy komputer odebrał tekst, zanim spróbujesz ponownie.',aria:'Tekst',
- will_paste:'Zostanie wklejone do: {arg}',no_autopaste:'To okno nie obsługuje automatycznego wklejania · naciśnij {key}',no_ax:'Dostępność wyłączona · naciśnij {key} na komputerze',window_changed:'Komputer jest teraz w „{arg}” · dotknij ponownie',pasted:'Wklejono do: {arg} · sprawdź tekst',copied:'Skopiowano · naciśnij {key} na komputerze, aby wkleić',expired:'Okno zmieniło się lub minął czas · potwierdź na komputerze',enter_pressed:'Naciśnięto Enter',too_fast:'Za szybko, spróbuj ponownie',split_text:'Wysyłaj krótsze fragmenty',clipboard_busy:'Schowek zajęty, spróbuj ponownie',invalid:'Nieprawidłowe żądanie',bad_action:'Nieprawidłowa akcja'},
-nl:{n:'Nederlands',placeholder:'Tik hier en gebruik de microfoon op het toetsenbord van je telefoon om te spreken',undo:'Ongedaan maken',clear:'Wissen',newline:'Nieuwe regel ↵',paste:'Typ op computer',send:'Verzenden (Enter)',restore:'Laatste herstellen',hint:'Klik eerst op het invoerveld op je computer. Blijf praten om meer tekst toe te voegen; ‘Verzenden’ drukt op Enter.',connecting:'Verbinden…',offline:'Niet verbonden',connected:'Verbonden',unit:' tekens',rescan:'Scan de QR-code op de computer opnieuw',failed:'Verbinding mislukt',scan:'Scan de QR-code op de computer',sameWifi:'Zorg dat telefoon en computer op hetzelfde wifi-netwerk zitten',lost:'Verbinding verbroken. Controleer of de computer de tekst heeft ontvangen voordat je het opnieuw probeert.',aria:'Tekst',
- will_paste:'Wordt geplakt in {arg}',no_autopaste:'Dit venster ondersteunt geen automatisch plakken · druk op {key}',no_ax:'Toegankelijkheid staat uit · druk op {key} op de computer',window_changed:'De computer staat nu op ‘{arg}’ · tik opnieuw',pasted:'Geplakt in {arg} · controleer de tekst',copied:'Gekopieerd · druk op {key} op de computer om te plakken',expired:'Venster gewijzigd of verlopen · bevestig op de computer',enter_pressed:'Enter ingedrukt',too_fast:'Te snel, probeer opnieuw',split_text:'Stuur kortere stukken',clipboard_busy:'Klembord bezet, probeer opnieuw',invalid:'Ongeldig verzoek',bad_action:'Ongeldige actie'},
-tr:{n:'Türkçe',placeholder:'Buraya dokunun, sonra telefon klavyesindeki mikrofonla konuşun',undo:'Geri al',clear:'Temizle',newline:'Yeni satır ↵',paste:'Bilgisayara yaz',send:'Gönder (Enter)',restore:'Sonuncuyu geri getir',hint:'Önce bilgisayarda hedef giriş kutusuna tıklayın. Daha fazla metin için konuşmaya devam edin; “Gönder” Enter tuşuna basar.',connecting:'Bağlanıyor…',offline:'Bağlı değil',connected:'Bağlandı',unit:' karakter',rescan:'Bilgisayardaki QR kodunu yeniden tarayın',failed:'Bağlantı başarısız',scan:'Bilgisayardaki QR kodunu tarayın',sameWifi:'Telefon ve bilgisayar aynı Wi-Fi ağında olmalı',lost:'Bağlantı koptu. Tekrar denemeden önce bilgisayarın metni alıp almadığını kontrol edin.',aria:'Metin',
- will_paste:'{arg} içine yapıştırılacak',no_autopaste:'Bu pencere otomatik yapıştırmayı desteklemiyor · {key} tuşlarına basın',no_ax:'Erişilebilirlik kapalı · bilgisayarda {key} tuşlarına basın',window_changed:'Bilgisayar şu an “{arg}” penceresinde · tekrar dokunun',pasted:'{arg} içine yapıştırıldı · metni kontrol edin',copied:'Kopyalandı · yapıştırmak için bilgisayarda {key} tuşlarına basın',expired:'Pencere değişti veya süre doldu · bilgisayarda onaylayın',enter_pressed:'Enter’a basıldı',too_fast:'Çok hızlı, tekrar deneyin',split_text:'Daha kısa parçalar gönderin',clipboard_busy:'Pano meşgul, tekrar deneyin',invalid:'Geçersiz istek',bad_action:'Geçersiz işlem'},
-ar:{n:'العربية',rtl:1,placeholder:'اضغط هنا ثم استخدم ميكروفون لوحة مفاتيح الهاتف للتحدث',undo:'تراجع',clear:'مسح',newline:'سطر جديد ↵',paste:'اكتب على الحاسوب',send:'إرسال (Enter)',restore:'استعادة الأخير',hint:'انقر أولاً على مربع الإدخال في الحاسوب. تابع الكلام لإضافة المزيد؛ زر «إرسال» يضغط Enter.',connecting:'جارٍ الاتصال…',offline:'غير متصل',connected:'متصل',unit:' حرف',rescan:'امسح رمز QR على الحاسوب مرة أخرى',failed:'فشل الاتصال',scan:'امسح رمز QR على الحاسوب',sameWifi:'تأكد أن الهاتف والحاسوب على شبكة Wi-Fi نفسها',lost:'انقطع الاتصال. تحقق من وصول النص إلى الحاسوب قبل إعادة المحاولة.',aria:'نص',
- will_paste:'سيتم اللصق في {arg}',no_autopaste:'هذه النافذة لا تدعم اللصق التلقائي · اضغط {key}',no_ax:'إمكانية الوصول معطلة · اضغط {key} على الحاسوب',window_changed:'الحاسوب الآن على «{arg}» · اضغط مرة أخرى',pasted:'تم اللصق في {arg} · راجع النص',copied:'تم النسخ · اضغط {key} على الحاسوب للصق',expired:'تغيّرت النافذة أو انتهت المهلة · أكّد على الحاسوب',enter_pressed:'تم الضغط على Enter',too_fast:'سريع جداً، حاول مجدداً',split_text:'أرسل أجزاء أقصر',clipboard_busy:'الحافظة مشغولة، حاول مجدداً',invalid:'طلب غير صالح',bad_action:'إجراء غير صالح'},
-hi:{n:'हिन्दी',placeholder:'यहाँ टैप करें, फिर फ़ोन कीबोर्ड के माइक्रोफ़ोन से बोलें',undo:'पूर्ववत करें',clear:'साफ़ करें',newline:'नई पंक्ति ↵',paste:'कंप्यूटर पर टाइप करें',send:'भेजें (Enter)',restore:'पिछला वापस लाएँ',hint:'पहले कंप्यूटर पर इनपुट बॉक्स पर क्लिक करें। और जोड़ने के लिए बोलते रहें; “भेजें” Enter दबाता है।',connecting:'कनेक्ट हो रहा है…',offline:'कनेक्ट नहीं है',connected:'कनेक्ट हो गया',unit:' अक्षर',rescan:'कंप्यूटर पर QR कोड फिर से स्कैन करें',failed:'कनेक्शन विफल',scan:'कंप्यूटर पर QR कोड स्कैन करें',sameWifi:'सुनिश्चित करें कि फ़ोन और कंप्यूटर एक ही Wi-Fi पर हैं',lost:'कनेक्शन टूट गया। दोबारा कोशिश से पहले जाँचें कि कंप्यूटर को टेक्स्ट मिला या नहीं।',aria:'टेक्स्ट',
- will_paste:'{arg} में पेस्ट किया जाएगा',no_autopaste:'यह विंडो ऑटो-पेस्ट सपोर्ट नहीं करती · {key} दबाएँ',no_ax:'एक्सेसिबिलिटी बंद है · कंप्यूटर पर {key} दबाएँ',window_changed:'कंप्यूटर अब “{arg}” पर है · फिर से टैप करें',pasted:'{arg} में पेस्ट हुआ · टेक्स्ट जाँच लें',copied:'कॉपी हो गया · पेस्ट करने के लिए कंप्यूटर पर {key} दबाएँ',expired:'विंडो बदल गई या समय समाप्त · कंप्यूटर पर पुष्टि करें',enter_pressed:'Enter दबाया गया',too_fast:'बहुत तेज़, फिर कोशिश करें',split_text:'छोटे हिस्सों में भेजें',clipboard_busy:'क्लिपबोर्ड व्यस्त है, फिर कोशिश करें',invalid:'अमान्य अनुरोध',bad_action:'अमान्य क्रिया'},
-id:{n:'Bahasa Indonesia',placeholder:'Ketuk di sini, lalu gunakan mikrofon di keyboard ponsel untuk berbicara',undo:'Urungkan',clear:'Hapus',newline:'Baris baru ↵',paste:'Ketik di komputer',send:'Kirim (Enter)',restore:'Pulihkan terakhir',hint:'Klik dulu kotak input di komputer. Terus bicara untuk menambah teks; “Kirim” menekan Enter.',connecting:'Menyambung…',offline:'Tidak terhubung',connected:'Terhubung',unit:' karakter',rescan:'Pindai ulang kode QR di komputer',failed:'Koneksi gagal',scan:'Pindai kode QR di komputer',sameWifi:'Pastikan ponsel dan komputer berada di Wi-Fi yang sama',lost:'Koneksi terputus. Periksa apakah komputer sudah menerima teks sebelum mencoba lagi.',aria:'Teks',
- will_paste:'Akan ditempel ke {arg}',no_autopaste:'Jendela ini tidak mendukung tempel otomatis · tekan {key}',no_ax:'Aksesibilitas mati · tekan {key} di komputer',window_changed:'Komputer sekarang di “{arg}” · ketuk lagi',pasted:'Ditempel ke {arg} · periksa teksnya',copied:'Tersalin · tekan {key} di komputer untuk menempel',expired:'Jendela berubah atau kedaluwarsa · konfirmasi di komputer',enter_pressed:'Enter ditekan',too_fast:'Terlalu cepat, coba lagi',split_text:'Kirim potongan yang lebih pendek',clipboard_busy:'Papan klip sibuk, coba lagi',invalid:'Permintaan tidak valid',bad_action:'Tindakan tidak valid'},
-vi:{n:'Tiếng Việt',placeholder:'Chạm vào đây rồi dùng micro trên bàn phím điện thoại để nói',undo:'Hoàn tác',clear:'Xóa',newline:'Xuống dòng ↵',paste:'Nhập vào máy tính',send:'Gửi (Enter)',restore:'Khôi phục đoạn trước',hint:'Hãy nhấp vào ô nhập liệu trên máy tính trước. Tiếp tục nói để thêm văn bản; “Gửi” sẽ nhấn Enter.',connecting:'Đang kết nối…',offline:'Chưa kết nối',connected:'Đã kết nối',unit:' ký tự',rescan:'Quét lại mã QR trên máy tính',failed:'Kết nối thất bại',scan:'Quét mã QR trên máy tính',sameWifi:'Hãy chắc chắn điện thoại và máy tính dùng chung Wi-Fi',lost:'Mất kết nối. Hãy kiểm tra máy tính đã nhận chưa rồi mới thử lại.',aria:'Văn bản',
- will_paste:'Sẽ dán vào {arg}',no_autopaste:'Cửa sổ này không hỗ trợ tự động dán · nhấn {key}',no_ax:'Trợ năng đang tắt · nhấn {key} trên máy tính',window_changed:'Máy tính đang ở “{arg}” · chạm lại',pasted:'Đã dán vào {arg} · hãy kiểm tra văn bản',copied:'Đã sao chép · nhấn {key} trên máy tính để dán',expired:'Cửa sổ đã đổi hoặc hết hạn · hãy xác nhận trên máy tính',enter_pressed:'Đã nhấn Enter',too_fast:'Quá nhanh, thử lại',split_text:'Hãy gửi từng đoạn ngắn hơn',clipboard_busy:'Bộ nhớ tạm đang bận, thử lại',invalid:'Yêu cầu không hợp lệ',bad_action:'Thao tác không hợp lệ'},
-th:{n:'ไทย',placeholder:'แตะที่นี่ แล้วใช้ไมโครโฟนบนคีย์บอร์ดมือถือเพื่อพูด',undo:'ย้อนกลับ',clear:'ล้าง',newline:'ขึ้นบรรทัดใหม่ ↵',paste:'พิมพ์ลงคอมพิวเตอร์',send:'ส่ง (Enter)',restore:'กู้คืนข้อความล่าสุด',hint:'คลิกช่องป้อนข้อความบนคอมพิวเตอร์ก่อน พูดต่อเพื่อเพิ่มข้อความ ปุ่ม “ส่ง” จะกด Enter ให้',connecting:'กำลังเชื่อมต่อ…',offline:'ไม่ได้เชื่อมต่อ',connected:'เชื่อมต่อแล้ว',unit:' ตัวอักษร',rescan:'สแกนคิวอาร์โค้ดบนคอมพิวเตอร์อีกครั้ง',failed:'เชื่อมต่อไม่สำเร็จ',scan:'สแกนคิวอาร์โค้ดบนคอมพิวเตอร์',sameWifi:'ตรวจสอบว่ามือถือและคอมพิวเตอร์ใช้ Wi-Fi เดียวกัน',lost:'การเชื่อมต่อขาดหาย ตรวจสอบว่าคอมพิวเตอร์ได้รับข้อความหรือยังก่อนลองใหม่',aria:'ข้อความ',
- will_paste:'จะวางลงใน {arg}',no_autopaste:'หน้าต่างนี้ไม่รองรับการวางอัตโนมัติ · กด {key}',no_ax:'การเข้าถึงปิดอยู่ · กด {key} บนคอมพิวเตอร์',window_changed:'ตอนนี้คอมพิวเตอร์อยู่ที่ “{arg}” · แตะอีกครั้ง',pasted:'วางลงใน {arg} แล้ว · โปรดตรวจสอบข้อความ',copied:'คัดลอกแล้ว · กด {key} บนคอมพิวเตอร์เพื่อวาง',expired:'หน้าต่างเปลี่ยนหรือหมดเวลา · ยืนยันบนคอมพิวเตอร์',enter_pressed:'กด Enter แล้ว',too_fast:'เร็วเกินไป ลองอีกครั้ง',split_text:'โปรดส่งทีละส่วนที่สั้นลง',clipboard_busy:'คลิปบอร์ดไม่ว่าง ลองอีกครั้ง',invalid:'คำขอไม่ถูกต้อง',bad_action:'การดำเนินการไม่ถูกต้อง'},
-ja:{n:'日本語',placeholder:'ここをタップして、スマホのキーボードのマイクで話してください',undo:'元に戻す',clear:'クリア',newline:'改行 ↵',paste:'パソコンに入力',send:'送信（Enter）',restore:'直前の入力を復元',hint:'先にパソコン側の入力欄をクリックしてください。続けて話すと追記できます。「送信」でEnterキーを押します。',connecting:'接続中…',offline:'未接続',connected:'接続済み',unit:' 文字',rescan:'パソコンのQRコードをもう一度スキャンしてください',failed:'接続に失敗しました',scan:'パソコンのQRコードをスキャンしてください',sameWifi:'スマホとパソコンが同じWi-Fiに接続されているか確認してください',lost:'接続が切れました。再試行する前に、パソコンに届いたか確認してください。',aria:'テキスト',
- will_paste:'{arg} に貼り付けます',no_autopaste:'このウィンドウは自動貼り付けに対応していません · {key} を押してください',no_ax:'アクセシビリティがオフです · パソコンで {key} を押してください',window_changed:'パソコンは現在「{arg}」です · もう一度タップしてください',pasted:'{arg} に貼り付けました · 内容を確認してください',copied:'コピーしました · パソコンで {key} を押して貼り付けてください',expired:'ウィンドウが切り替わったか時間切れです · パソコンで確認してください',enter_pressed:'Enterを押しました',too_fast:'操作が早すぎます。もう一度お試しください',split_text:'もう少し短く分けて送ってください',clipboard_busy:'クリップボードが使用中です。もう一度お試しください',invalid:'無効なリクエストです',bad_action:'無効な操作です'},
-ko:{n:'한국어',placeholder:'여기를 탭한 뒤 휴대폰 키보드의 마이크로 말하세요',undo:'실행 취소',clear:'지우기',newline:'줄 바꿈 ↵',paste:'컴퓨터에 입력',send:'전송 (Enter)',restore:'마지막 내용 복원',hint:'먼저 컴퓨터의 입력창을 클릭하세요. 계속 말하면 내용이 추가되며, “전송”은 Enter 키를 누릅니다.',connecting:'연결 중…',offline:'연결 안 됨',connected:'연결됨',unit:'자',rescan:'컴퓨터의 QR 코드를 다시 스캔하세요',failed:'연결 실패',scan:'컴퓨터의 QR 코드를 스캔하세요',sameWifi:'휴대폰과 컴퓨터가 같은 Wi-Fi에 연결되어 있는지 확인하세요',lost:'연결이 끊어졌습니다. 다시 시도하기 전에 컴퓨터에 전달되었는지 확인하세요.',aria:'텍스트',
- will_paste:'{arg}에 붙여넣습니다',no_autopaste:'이 창은 자동 붙여넣기를 지원하지 않습니다 · {key} 를 누르세요',no_ax:'손쉬운 사용이 꺼져 있습니다 · 컴퓨터에서 {key} 를 누르세요',window_changed:'컴퓨터가 지금 “{arg}” 창입니다 · 다시 탭하세요',pasted:'{arg}에 붙여넣었습니다 · 내용을 확인하세요',copied:'복사됨 · 컴퓨터에서 {key} 를 눌러 붙여넣으세요',expired:'창이 바뀌었거나 시간이 초과되었습니다 · 컴퓨터에서 확인하세요',enter_pressed:'Enter를 눌렀습니다',too_fast:'너무 빠릅니다. 다시 시도하세요',split_text:'더 짧게 나눠서 보내세요',clipboard_busy:'클립보드 사용 중입니다. 다시 시도하세요',invalid:'잘못된 요청',bad_action:'잘못된 동작'}
+zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤销',clear:'清空',newline:'换行',paste:'输入到电脑',send:'发送 (回车)',
+ hint:'先点选电脑上的目标输入框。说完停顿一下会自动输入到电脑；输入后的文字可以在下方直接修改，电脑会同步更新。',
+ connecting:'连接中',reconnecting:'重连中',offline:'未连接',connected:'已连接',needScan:'未配对',unit:' 字',
+ scan:'请扫描电脑上的配对码',rescan:'配对已失效，请重新扫描电脑上的配对码',
+ retrying:'连接不稳，正在重连。可以继续说，恢复后会自动送达。',
+ sameWifi:'连不上电脑。请确认手机和电脑在同一个 Wi-Fi，并且电脑上的 VoiceBridge 在运行。',
+ liveTitle:'电脑上的文字',editable:'可编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
+ histTitle:'历史',clearHist:'清空',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',more:'展开',
+ r_switched:'窗口已切换',r_window:'窗口已切换',r_entered:'已发送',r_manual:'已结束',r_idle:'已超时',r_restart:'已结束',r_copied:'仅复制',ended:'已结束',
+ waiting:'待送达',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车没有送达，已取消。',
+ will_paste:'将输入到 {arg}',no_autopaste:'当前窗口不支持自动粘贴，文字会复制到电脑，请在电脑上按 Command+V',no_ax:'电脑未开启辅助功能，文字会复制到电脑，请在电脑上按 Command+V',
+ pasted:'已输入到 {arg}',copied:'已复制到电脑，请在电脑上按 Command+V',edited:'修改已同步到 {arg}',enter_pressed:'已按回车',session_closed:'已结束本段，之后的文字另起一段',
+ expired:'没有可发送的文字，或窗口已切换',closed:'这段文字已结束，修改不会再同步到电脑',conflict:'电脑上的文字有变化，已重新同步',interrupted:'电脑切换了窗口，操作已中止',
+ split_text:'文字太长，请分段输入',clipboard_busy:'剪贴板忙，请重试',invalid:'请求无效',bad_action:'无效操作'},
+en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',undo:'Undo',clear:'Clear',newline:'New line',paste:'Type on computer',send:'Send (Enter)',
+ hint:'Click the target input box on your computer first. Pause after speaking and the text is typed there; you can then fix it below and the computer follows.',
+ connecting:'Connecting',reconnecting:'Reconnecting',offline:'Not connected',connected:'Connected',needScan:'Not paired',unit:' chars',
+ scan:'Scan the pairing QR code on your computer',rescan:'Pairing expired. Scan the QR code on your computer again.',
+ retrying:'Connection is unstable, reconnecting. Keep talking; your text will be delivered when it is back.',
+ sameWifi:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi and VoiceBridge is running.',
+ liveTitle:'On your computer',editable:'editable',endSession:'End',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
+ histTitle:'History',clearHist:'Clear',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',more:'More',
+ r_switched:'Window changed',r_window:'Window changed',r_entered:'Sent',r_manual:'Ended',r_idle:'Timed out',r_restart:'Ended',r_copied:'Copied only',ended:'Ended',
+ waiting:'Queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter was not delivered and has been cancelled.',
+ will_paste:'Will type into {arg}',no_autopaste:'This window cannot auto-paste; text is copied to the computer, press Command+V there',no_ax:'Accessibility is off on the computer; text is copied, press Command+V there',
+ pasted:'Typed into {arg}',copied:'Copied to the computer, press Command+V there',edited:'Edit synced to {arg}',enter_pressed:'Enter pressed',session_closed:'Ended. New text starts a new entry.',
+ expired:'Nothing to send, or the window changed',closed:'This entry has ended; edits no longer reach the computer',conflict:'The text on the computer changed; synced again',interrupted:'The computer switched windows; stopped',
+ split_text:'Too long, please send shorter pieces',clipboard_busy:'Clipboard busy, try again',invalid:'Invalid request',bad_action:'Invalid action'}
 };
-// ---- Pick language: saved choice > phone languages > English ----------------
-function pick(){
- let saved='';try{saved=localStorage.getItem('lang')||''}catch{}
- if(L[saved])return saved;
- for(const raw of(navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'en'])){
-  const t=String(raw).toLowerCase();
-  if(t.startsWith('zh')){return /tw|hk|mo|hant/.test(t)?'zh-TW':'zh'}
-  const b=t.split('-')[0];
-  if(L[b])return b;
- }
- return 'en';
+const raw=k=>{try{return localStorage.getItem(k)||''}catch{return ''}};
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+function pickLang(){
+ const saved=raw('lang');if(L[saved])return saved;
+ const first=String((navigator.languages&&navigator.languages[0])||navigator.language||'en').toLowerCase();
+ return first.startsWith('zh')?'zh':'en';
 }
-let lang=pick(),S=L[lang];
-const fmt=(t,r)=>(t||'').replace('{arg}',r.arg||'').replace('{key}',r.key||'');
-// Message from a server response: localized by `code`, Chinese `message` as fallback.
-const say=r=>(r&&S[r.code])?fmt(S[r.code],r):(r&&r.message)||'';
-const el=id=>document.getElementById(id), box=el('draft'),state=el('state'),msg=el('msg'),sel=el('lang');
-for(const[k,v]of Object.entries(L)){const o=document.createElement('option');o.value=k;o.textContent=v.n;sel.appendChild(o)}
-let lastReply=null;
-function applyLang(){
- S=L[lang];sel.value=lang;
- document.documentElement.lang=lang;document.documentElement.dir=S.rtl?'rtl':'ltr';
- for(const n of document.querySelectorAll('[data-i]')){const k=n.dataset.i;if(k==='placeholder')n.placeholder=S[k];else n.textContent=S[k]}
- box.setAttribute('aria-label',S.aria);
- state.textContent=online?(active||S.connected):S.connecting;
- if(lastReply)msg.textContent=say(lastReply);
- refresh();
-}
-sel.onchange=()=>{lang=sel.value;try{localStorage.setItem('lang',lang)}catch{}applyLang()};
-// ---- App ----------------------------------------------------------------------
-let key=location.hash.slice(1)||(()=>{try{return localStorage.getItem('key')||''}catch{return ''}})();
+let lang=pickLang(),S=L[lang];
+const el=id=>document.getElementById(id);
+const box=el('draft'),sessBox=el('sess'),msg=el('msg');
+const PAGE_TAG='__PAGE_TAG__',APP_VERSION='__APP_VERSION__';
+const fmt=(t,r)=>(t||'').replace('{arg}',(r&&r.arg)||'');
+
+// ---- Pairing key ----------------------------------------------------------------
+let key=location.hash.slice(1)||raw('key');
 if(location.hash){try{localStorage.setItem('key',key)}catch{}history.replaceState(null,'','/')}
-let active='',ready=false,busy=false,receipt='',last='',before='',previous='',online=false,misses=0,composing=false,autoTimer=0,lastInput=0,lastRtt='';
+
+// ---- State ----------------------------------------------------------------------
+let st=null;                       // last server state
+let live=LS.get('live',null);      // open session {sid,app,text,v,t}: text is what the computer has
+let hist=LS.get('hist',[]);        // ended sessions, newest first
+let Q=LS.get('queue',[]);          // outgoing operations, delivered in order, idempotent by id
+let pumping=false,sentEdit=null,forceSync=false;
+let composing=false,sessComposing=false,autoTimer=0,editTimer=0,lastInput=0,before='',previous='';
+let flash=null,flashTimer=0;
+const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+const saveQ=()=>LS.set('queue',Q);
+
+// ---- Connection: persistent WebSocket, HTTP as a fallback ------------------------
+const WS_URL='ws://'+location.hostname+':'+((+location.port||80)+1)+'/';
+let link=null,ws=null,pend=new Set(),waiting=new Map(),seq=0;
+let attempts=0,wsFails=0,retryTimer=0,rescan=false,everUp=false,reconnects=0;
+let downSince=performance.now(),lastOkWall=0,lastPing=0,pingBusy=false,lastRtt=0,lastWsTry=0,httpBusy=false,httpFails=0,hiddenAt=0;
+let rtts=[],lastSummary=Date.now(),lastProbe=performance.now(),probes=0,probeMax=0;
+
+// Diagnostics: failures are buffered (and survive a reload), then uploaded to the
+// computer's log on the next successful contact.
+let diag=LS.get('diag',[]),repeats={};
+function note(k,extra){
+ // During one outage the same connect failure repeats every second: keep the first three, count the rest.
+ if(k==='ws_connect_fail'||k==='ws_connect_timeout'||k==='http_fail'){repeats[k]=(repeats[k]||0)+1;if(repeats[k]>3)return}
+ diag.push({t:Date.now(),k,vis:document.visibilityState,comp:(composing||sessComposing)?1:0,since:lastOkWall?Date.now()-lastOkWall:-1,
+  onl:navigator.onLine?1:0,net:(navigator.connection&&navigator.connection.effectiveType)||'',link:link||'none',q:Q.length,...extra});
+ if(diag.length>300)diag.splice(0,diag.length-300);
+ LS.set('diag',diag);
+}
+function uploadDiag(){
+ if(!diag.length||!link)return;
+ const batch=diag.slice(0,50);
+ transport({a:'diag',events:batch},5000).then(()=>{diag=diag.slice(batch.length);LS.set('diag',diag);if(diag.length)uploadDiag()}).catch(()=>{});
+}
+function up(kind){
+ const was=link;link=kind;lastOkWall=Date.now();
+ if(was===null){
+  if(everUp){reconnects++;note('recovered',{ms:Math.round(performance.now()-downSince),attempts,via:kind,fails:repeats})}
+  everUp=true;repeats={};
+ }
+ attempts=0;updateConn();
+}
+function down(why,extra){
+ if(link!==null){link=null;downSince=performance.now();note(why,extra)}
+ for(const w of waiting.values()){clearTimeout(w.timer);w.reject(Error('closed'))}
+ waiting.clear();updateConn();
+}
+function scheduleRetry(){
+ if(retryTimer||ws||pend.size||rescan||!key||document.hidden)return;
+ const delay=[0,250,500,1000,1500,2500][Math.min(attempts,5)];attempts++;
+ retryTimer=setTimeout(()=>{retryTimer=0;openSocket()},delay);
+}
+function openSocket(){
+ if(!key||rescan||ws)return;
+ let s;try{s=new WebSocket(WS_URL)}catch(e){wsFails++;return}
+ const t0=performance.now();lastWsTry=t0;pend.add(s);
+ const lose=why=>{if(!pend.has(s))return;pend.delete(s);s.dropped=1;wsFails++;note(why,{ms:Math.round(performance.now()-t0)});try{s.close()}catch{}if(!ws&&!pend.size)scheduleRetry()};
+ const giveUp=setTimeout(()=>lose('ws_connect_timeout'),5000);
+ // A slow connect (for example a lost SYN) should not block recovery: race a second socket.
+ const race=setTimeout(()=>{if(!ws&&pend.has(s)&&pend.size<2)openSocket()},1200);
+ s.onopen=()=>{
+  clearTimeout(giveUp);clearTimeout(race);pend.delete(s);
+  if(ws){s.dropped=1;s.close();return}
+  ws=s;s.openedAt=performance.now();
+  for(const other of pend){other.dropped=1;try{other.close()}catch{}}
+  pend.clear();
+  const connectMs=Math.round(s.openedAt-t0);
+  if(connectMs>1000)note('ws_connect_slow',{ms:connectMs});
+  wsRequest({a:'hello',key,ua:navigator.userAgent,page:PAGE_TAG,reconnects},4000).then(r=>{
+   if(r.code==='rescan'){rescan=true;kill('rescan');return}
+   wsFails=0;up('ws');onHello(r);
+  }).catch(()=>kill('hello_timeout'));
+ };
+ s.onmessage=e=>{
+  let m;try{m=JSON.parse(e.data)}catch{return}
+  lastOkWall=Date.now();
+  if(m.re!=null){const w=waiting.get(m.re);if(w){waiting.delete(m.re);clearTimeout(w.timer);w.resolve(m)}}
+  else if(m.ev==='st'){if(m.hist)mergeHist(m.hist);applyState(m.st)}
+ };
+ s.onclose=e=>{
+  clearTimeout(giveUp);clearTimeout(race);
+  if(s===ws){ws=null;down('ws_close',{code:e.code,clean:e.wasClean?1:0,life:Math.round((performance.now()-s.openedAt)/1000)});scheduleRetry()}
+  else if(!s.dropped)lose('ws_connect_fail');
+ };
+ s.onerror=()=>{};
+}
+// Drops a socket we no longer trust and reconnects at once.
+function kill(why,extra){
+ const s=ws;if(!s)return;
+ ws=null;s.dropped=1;try{s.close()}catch{}
+ down(why,{life:Math.round((performance.now()-s.openedAt)/1000),...extra});
+ attempts=0;if(!rescan)openSocket();
+}
+function wsRequest(m,timeout){
+ return new Promise((resolve,reject)=>{
+  if(!ws||ws.readyState!==1){reject(Error('closed'));return}
+  const n=++seq;
+  waiting.set(n,{resolve,reject,timer:setTimeout(()=>{waiting.delete(n);reject(Error('timeout'))},timeout)});
+  try{ws.send(JSON.stringify({...m,n}))}catch{clearTimeout(waiting.get(n).timer);waiting.delete(n);reject(Error('closed'))}
+ });
+}
+async function httpCall(m,timeout=5000){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),timeout);
+ try{
+  const res=await fetch('/api',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-Pair':key},body:JSON.stringify(m),signal:c.signal});
+  if(!res.ok)throw Error(res.status===403?'RESCAN':'http_'+res.status);
+  return await res.json();
+ }catch(e){throw Error(e.name==='AbortError'?'timeout':e.name==='TypeError'?'network':e.message)}
+ finally{clearTimeout(timer)}
+}
+function transport(m,timeout){
+ if(link==='ws')return wsRequest(m,timeout);
+ if(link==='http')return httpCall(m,Math.min(timeout,8000));
+ return Promise.reject(Error('offline'));
+}
+function tryHttp(){
+ if(httpBusy||link||rescan)return;httpBusy=true;
+ httpCall({a:'hello',ua:navigator.userAgent,page:PAGE_TAG,reconnects,via:'http'}).then(r=>{if(!link){httpFails=0;up('http');onHello(r)}})
+  .catch(e=>{if(e.message==='RESCAN'){rescan=true;updateConn()}else note('http_fail',{kind:e.message})}).finally(()=>{httpBusy=false});
+}
+function ping(timeout=4000){
+ if(pingBusy||!link)return;pingBusy=true;lastPing=performance.now();
+ const t0=performance.now(),via=link;
+ transport({a:'ping',t:Date.now(),rev:st?st.rev:0},timeout).then(r=>{
+  lastRtt=Math.round(performance.now()-t0);rtts.push(lastRtt);httpFails=0;lastOkWall=Date.now();
+  if(lastRtt>1000)note('ping_slow',{ms:lastRtt});
+  if(r.st)applyState(r.st);
+  el('ver').textContent='v'+APP_VERSION+' · '+lastRtt+' ms';
+ }).catch(e=>{
+  if(via==='ws'){if(e.message==='timeout')kill('ping_timeout',{timeout})}
+  else if(link==='http'&&++httpFails>=2)down('http_lost',{kind:e.message});
+ }).finally(()=>{pingBusy=false});
+}
+// Evidence only: a request on a brand-new TCP connection, timed next to the
+// WebSocket heartbeat, shows whether new connections are what stalls.
+function probe(){
+ lastProbe=performance.now();
+ const t0=performance.now();
+ httpCall({a:'probe'},5000).then(()=>'ok',e=>e.message).then(result=>{
+  const ms=Math.round(performance.now()-t0);probes++;probeMax=Math.max(probeMax,ms);
+  if(result==='ok'&&ms<800)return;
+  let timing={};
+  try{const e=performance.getEntriesByType('resource').filter(x=>x.name.endsWith('/api')).pop();
+   if(e)timing={conn:Math.round(e.connectEnd-e.connectStart),wait:Math.round(e.responseStart-e.requestStart),queue:Math.round(e.connectStart-e.startTime)}}catch{}
+  note(result==='ok'?'probe_slow':'probe_fail',{ms,kind:result,wsRtt:lastRtt,wsUp:link==='ws'?1:0,...timing});
+ }).finally(()=>{try{performance.clearResourceTimings()}catch{}});
+}
+function tick(){
+ if(document.hidden)return;
+ const now=performance.now();
+ if(!key||rescan){updateConn();return}
+ if(link===null){
+  if(!ws&&!pend.size&&!retryTimer)scheduleRetry();
+  if(wsFails>=3)tryHttp();
+ }else{
+  if(now-lastPing>=2000)ping();
+  if(link==='http'&&now-lastWsTry>15000&&!pend.size)openSocket();
+  if(link==='ws'&&now-lastProbe>15000)probe();
+  if(Date.now()-lastSummary>300000&&rtts.length){
+   const sorted=rtts.slice().sort((a,b)=>a-b);
+   note('summary',{pings:sorted.length,p50:sorted[sorted.length>>1],max:sorted[sorted.length-1],probes,probeMax,reconnects});
+   rtts=[];probes=0;probeMax=0;lastSummary=Date.now();uploadDiag();
+  }
+  pump();
+ }
+ updateConn();renderPending();
+}
+function onHello(r){
+ if(r.st&&r.st.page&&PAGE_TAG.length===8&&r.st.page!==PAGE_TAG&&!box.value&&!Q.length){
+  // The app was updated: load the new page once.
+  let done='';try{done=sessionStorage.getItem('reloaded')||''}catch{}
+  if(done!==r.st.page){try{sessionStorage.setItem('reloaded',r.st.page)}catch{}location.reload();return}
+ }
+ if(r.hist)mergeHist(r.hist);
+ if(r.st)applyState(r.st);
+ uploadDiag();pump();
+}
+function wake(){
+ if(!key||rescan)return;
+ if(link==='ws'){pingBusy=false;ping(1500)}
+ else if(link===null){downSince=performance.now();attempts=0;clearTimeout(retryTimer);retryTimer=0;if(!ws&&!pend.size)openSocket()}
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){hiddenAt=Date.now();return}
+ if(hiddenAt&&Date.now()-hiddenAt>3000)note('visible',{hiddenMs:Date.now()-hiddenAt});
+ wake();
+});
+window.addEventListener('online',wake);window.addEventListener('pageshow',e=>{if(e.persisted)wake()});window.addEventListener('focus',wake);
+
+// ---- Connection indicator: calm by design ----------------------------------------
+function updateConn(){
+ const pill=el('conn'),text=el('connText');
+ const outage=link?0:performance.now()-downSince;
+ let cls='wait',label=S.connecting;
+ if(!key||rescan){cls='';label=S.needScan}
+ else if(link){cls='ok';label=(st&&st.front)||S.connected}
+ else if(everUp&&outage<5000){cls='ok';label=(st&&st.front)||S.connected}   // short blips stay invisible
+ else if(outage<20000){cls='wait';label=everUp?S.reconnecting:S.connecting}
+ else{cls='';label=S.offline}
+ pill.className='pill '+cls;text.textContent=label;
+ renderMsg();refresh();
+}
+function baseMsg(){
+ if(!key)return[S.scan,'note'];
+ if(rescan)return[S.rescan,'note'];
+ if(!link){
+  const outage=performance.now()-downSince;
+  if(outage>=20000||(!everUp&&outage>=8000))return[S.sameWifi,'note'];
+  if(everUp&&outage>=5000)return[S.retrying,''];
+  return['',''];
+ }
+ if(st&&st.hint&&S[st.hint])return[fmt(S[st.hint],{arg:st.front}),st.hint==='will_paste'?'':'note'];
+ return['',''];
+}
+function renderMsg(){
+ const[m,cls]=flash||baseMsg();
+ if(msg.textContent!==m)msg.textContent=m;
+ msg.className=cls;
+}
+function say(text,cls='',ms=5000){
+ flash=[text,cls];clearTimeout(flashTimer);flashTimer=setTimeout(()=>{flash=null;renderMsg()},ms);renderMsg();
+}
+const sayCode=(r,cls)=>{if(r&&S[r.code])say(fmt(S[r.code],r),cls)};
+
+// ---- Sessions and history --------------------------------------------------------
+function grow(node){node.style.height='auto';node.style.height=Math.min(node.scrollHeight,Math.round(innerHeight*(node===box?.34:.46)))+'px'}
+function setSess(text){
+ if(sessBox.value===text)return;
+ const focused=document.activeElement===sessBox,a=sessBox.selectionStart,b=sessBox.selectionEnd,atEnd=a===sessBox.value.length;
+ sessBox.value=text;
+ if(focused){if(atEnd)sessBox.setSelectionRange(text.length,text.length);else sessBox.setSelectionRange(Math.min(a,text.length),Math.min(b,text.length))}
+ grow(sessBox);
+}
+function endLive(reason){
+ if(!live)return;
+ if(live.text&&!hist.some(h=>h.sid===live.sid))hist.unshift({sid:live.sid,app:live.app,text:live.text,reason,t:live.t,end:Date.now()});
+ live=null;LS.set('live',null);clearTimeout(editTimer);
+ Q=Q.filter(o=>o.a!=='edit');saveQ();
+ if(document.activeElement===sessBox)sessBox.blur();
+ saveHist();renderLive();renderHist();
+}
+function saveHist(){hist.sort((a,b)=>(b.t||0)-(a.t||0));if(hist.length>30)hist.length=30;LS.set('hist',hist)}
+function mergeHist(list){
+ for(const h of list){const i=hist.findIndex(x=>x.sid===h.sid);if(i>=0)hist[i]=h;else hist.push(h)}
+ saveHist();renderHist();
+}
+function applyState(s){
+ if(!s)return;
+ st=s;
+ const ss=s.sess;
+ if(!ss){if(live)endLive(live.sid.startsWith(s.boot+'-')?'switched':'restart')}
+ else if(!live||live.sid!==ss.sid){
+  if(live)endLive('switched');
+  live={sid:ss.sid,app:ss.app,text:ss.text,v:ss.v,t:ss.t};setSess(ss.text);
+ }else if(ss.v!==live.v||forceSync){
+  const old=live.text,dirty=sessBox.value!==old;
+  live.text=ss.text;live.v=ss.v;
+  if(forceSync||!dirty)setSess(ss.text);
+  else if(sentEdit&&ss.text===sentEdit.text){/* our own edit landed; keep whatever was typed since */}
+  else if(ss.text.startsWith(old))setSess(sessBox.value+ss.text.slice(old.length));   // new text arrived behind an unsent edit
+  else setSess(ss.text);
+  forceSync=false;
+  if(sessBox.value!==live.text)scheduleEdit();
+ }
+ if(live)LS.set('live',live);
+ renderLive();updateConn();
+}
+function renderLive(){
+ el('liveSec').hidden=!live;
+ if(!live)return;
+ el('liveTag').textContent=live.app+' · '+S.editable;
+ renderSync();grow(sessBox);
+}
+function renderSync(){
+ if(!live)return;
+ const dirty=sessBox.value!==live.text||Q.some(o=>o.a==='edit');
+ el('sync').textContent=dirty?S.syncing:S.synced;
+ el('liveCount').textContent=Array.from(sessBox.value).length+S.unit;
+}
+const clock=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+function renderHist(){
+ el('histSec').hidden=!hist.length;
+ const wrap=el('hist');wrap.textContent='';
+ for(const h of hist){
+  const card=document.createElement('div');card.className='card old';
+  const meta=document.createElement('div');meta.className='meta';
+  const who=document.createElement('span');who.textContent=(h.app?h.app+' · ':'')+clock(h.t||Date.now());
+  const gap=document.createElement('span');gap.className='grow';
+  const tag=document.createElement('span');tag.className='tag dim';tag.textContent=S['r_'+h.reason]||S.ended;
+  meta.append(who,gap,tag);
+  const body=document.createElement('div');body.className='body';body.textContent=h.text;body.dir='auto';
+  body.onclick=()=>card.classList.toggle('open');
+  const row=document.createElement('div');row.className='row';
+  const copy=document.createElement('button');copy.className='text';copy.textContent=S.copy;copy.onclick=()=>copyText(h.text);
+  const reuse=document.createElement('button');reuse.className='text';reuse.textContent=S.reuse;
+  reuse.onclick=()=>{previous=box.value;box.value=box.value?box.value+h.text:h.text;grow(box);refresh();box.focus();scrollTo({top:0,behavior:'smooth'})};
+  row.append(copy,reuse);card.append(meta,body,row);wrap.append(card);
+ }
+}
+function copyText(text){
+ const done=()=>say(S.copyDone,'good',2500);
+ if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,()=>{});return}
+ // The page is served over plain HTTP on the LAN, so use the legacy copy path.
+ const t=document.createElement('textarea');t.value=text;t.readOnly=true;t.style.cssText='position:fixed;left:-9999px;top:0';
+ document.body.append(t);t.select();t.setSelectionRange(0,text.length);
+ try{if(document.execCommand('copy'))done()}catch{}
+ t.remove();
+}
+function renderPending(){
+ const list=el('pending'),items=Q.filter(o=>o.a==='paste'&&(Date.now()-o.ts>900||(!link&&performance.now()-downSince>900)));
+ list.hidden=!items.length;
+ if(list.dataset.sig===items.map(o=>o.id).join()+lang)return;
+ list.dataset.sig=items.map(o=>o.id).join()+lang;list.textContent='';
+ for(const o of items){const li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('span');b.textContent=S.waiting;s.textContent=o.text;li.append(b,s);list.append(li)}
+}
+
+// ---- Outgoing queue --------------------------------------------------------------
+function enqueue(op){Q.push({id:newId(),ts:Date.now(),tries:0,...op});saveQ();renderPending();refresh();pump()}
+async function pump(){
+ if(pumping)return;pumping=true;
+ try{
+  while(Q.length&&link){
+   const op=Q[0],age=Date.now()-op.ts;
+   // Old text must not pop up on the computer unannounced; an old Enter even less.
+   if(op.a==='paste'&&age>90000&&!op.sent){Q.shift();saveQ();box.value=op.text+box.value;grow(box);say(S.staleBack,'note',9000);continue}
+   if(op.a==='enter'&&age>15000){Q.shift();saveQ();say(S.enterDropped,'note',7000);continue}
+   if((op.a==='edit'||op.a==='enter')&&(!live||(op.sid&&op.sid!==live.sid))){Q.shift();saveQ();if(op.a==='enter')sayCode({code:'expired'},'note');continue}
+   let m={a:op.a,id:op.id,try:op.tries,queued_ms:age};
+   if(op.a==='paste')m={...m,text:op.text,auto:op.auto?1:0,idle_ms:op.idle||0};
+   if(op.a==='edit'){
+    // Snapshot on first send so a retry repeats exactly the same request.
+    if(op.text==null){if(sessComposing)break;op.text=sessBox.value;op.base=live.v;op.sid=live.sid;saveQ()}
+    if(op.text===live.text&&op.base===live.v){Q.shift();saveQ();renderSync();continue}
+    m={...m,sid:op.sid,base:op.base,text:op.text};sentEdit=op;
+   }
+   if(op.a==='enter')m.sid=live.sid;
+   op.sent=1;
+   let r;
+   try{r=await transport(m,op.a==='edit'?20000:9000)}
+   catch(e){
+    op.tries++;saveQ();
+    if(e.message==='timeout'){note('op_timeout',{a:op.a,try:op.tries});if(link==='ws')kill('op_timeout')}
+    break;   // retried with the same id after the connection is back
+   }
+   const at=Q.indexOf(op);if(at>=0)Q.splice(at,1);saveQ();
+   onReply(op,r);
+   if(sentEdit===op)sentEdit=null;
+  }
+ }finally{pumping=false;renderPending();renderSync();refresh()}
+}
+function onReply(op,r){
+ if(r.code==='conflict')forceSync=true;
+ if(r.hist)mergeHist(r.hist);
+ if(r.st)applyState(r.st);
+ if(op.a==='paste'){if(r.ok){sayCode(r,r.code==='pasted'?'good':'note')}else{sayCode(r,'note');if(r.code!=='interrupted'){box.value=op.text+box.value;grow(box)}}}
+ else if(op.a==='edit'){if(!r.ok)sayCode(r,'note')}
+ else sayCode(r,r.ok?'good':'note');
+ if(live&&sessBox.value!==live.text)scheduleEdit();
+}
+
+// ---- Editing what is already on the computer -------------------------------------
+function scheduleEdit(){clearTimeout(editTimer);renderSync();editTimer=setTimeout(flushEdit,300)}
+function flushEdit(){
+ clearTimeout(editTimer);
+ if(!live||sessComposing)return;
+ if(sessBox.value===live.text&&!Q.some(o=>o.a==='edit')){renderSync();return}
+ // One unsent edit is enough: it reads the box when it is sent.
+ if(!Q.some(o=>o.a==='edit'&&o.text==null))enqueue({a:'edit'});
+ else pump();
+}
+sessBox.addEventListener('input',()=>{grow(sessBox);scheduleEdit()});
+sessBox.addEventListener('compositionstart',()=>{sessComposing=true;clearTimeout(editTimer)});
+sessBox.addEventListener('compositionend',()=>{sessComposing=false;scheduleEdit()});
+sessBox.addEventListener('blur',()=>{if(live&&sessBox.value!==live.text)flushEdit()});
+
+// ---- Composer --------------------------------------------------------------------
 function refresh(){
  el('count').textContent=Array.from(box.value).length+S.unit;
- el('paste').disabled=busy||!online||!box.value.trim();
- el('send').disabled=busy||!ready||!receipt||!!box.value;
- el('restore').hidden=!last||!!box.value;
+ el('paste').disabled=!key||rescan||!box.value.trim();
+ el('send').disabled=!key||rescan||!(live||box.value.trim()||Q.some(o=>o.a==='paste'));
+ el('undo').disabled=box.value===previous;
+ el('clear').disabled=!box.value;
 }
-async function call(action,data={}){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
- try{
- const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Pair':key},body:JSON.stringify({action,...data}),signal:controller.signal});
- if(!res.ok)throw Error(res.status===403?'RESCAN':'FAILED');
- return await res.json()
- }finally{clearTimeout(timer)}
+function sendDraft(auto){
+ const text=box.value;
+ if(!text.trim()||!key||rescan)return false;
+ if(live&&sessBox.value!==live.text)flushEdit();
+ previous=text;box.value='';before='';grow(box);
+ enqueue({a:'paste',text,auto:auto?1:0,idle:Math.round(performance.now()-lastInput)});
+ return true;
 }
-function show(r,auto){lastReply=r;msg.textContent=say(r);msg.dataset.auto=auto?'1':'0'}
-async function check(){
- if(busy)return;
- try{if(!key)throw Error('SCAN');
- const r=await call('status');misses=0;if(busy)return;
- if(active!==r.target)receipt='';
- active=r.target;ready=r.ready;online=true;state.className='ok';state.textContent=active||S.connected;
- if(!msg.textContent||msg.dataset.auto==='1')show(r,true);
- }catch(e){if(e.message!=='SCAN'&&e.message!=='RESCAN'&&++misses<3){refresh();return}
- online=ready=false;state.className='';state.textContent=S.offline;lastReply=null;
- msg.textContent=e.message==='SCAN'?S.scan:e.message==='RESCAN'?S.rescan:S.sameWifi;msg.dataset.auto='1'}
- refresh()
+function schedule(){
+ clearTimeout(autoTimer);
+ if(composing||!box.value.trim())return;
+ autoTimer=setTimeout(()=>{if(!composing&&box.value.trim())sendDraft(true)},800);
 }
-async function perform(action,auto){
- if(busy)return;
- const text=box.value,t0=performance.now();busy=true;refresh();
- try{const id=Date.now()+'-'+Math.random();let r;
- for(let i=0;;i++){try{r=await call(action,{text,target:active,receipt,id,auto:auto?'1':'0',idle_ms:String(Math.round(performance.now()-lastInput)),try:String(i),prev_rtt:lastRtt});break}catch(e){if(e.message==='RESCAN'||i>=2)throw e;await new Promise(f=>setTimeout(f,300))}}
- show(r,false);lastRtt=String(Math.round(performance.now()-t0));msg.textContent+=' · '+lastRtt+'ms';
- if(r.ok){receipt=r.receipt||'';if(action==='paste'){last=text;if(box.value.startsWith(text))box.value=box.value.slice(text.length);previous=box.value;before='';schedule()}}
- }catch(e){lastReply=null;msg.textContent=S.lost;msg.dataset.auto='0'}
- finally{busy=false;refresh();check()}
-}
-box.onbeforeinput=()=>{before=box.value};
-box.oninput=()=>{lastInput=performance.now();previous=before;refresh();schedule()};
+box.addEventListener('beforeinput',()=>{before=box.value});
+box.addEventListener('input',()=>{lastInput=performance.now();previous=before;grow(box);refresh();schedule()});
 box.addEventListener('compositionstart',()=>{composing=true;clearTimeout(autoTimer)});
 box.addEventListener('compositionend',()=>{composing=false;schedule()});
-function schedule(){clearTimeout(autoTimer);if(composing||!box.value.trim())return;autoTimer=setTimeout(()=>{if(!composing&&box.value.trim()&&!busy&&online)perform('paste',true);else if(box.value.trim())schedule()},800)}
-function change(t){previous=box.value;box.value=t;box.focus();refresh()}
-el('undo').onclick=()=>change(previous);el('clear').onclick=()=>change('');
-el('restore').onclick=()=>change(last);
-el('newline').onclick=()=>{previous=box.value;box.setRangeText('\n',box.selectionStart,box.selectionEnd,'end');box.focus();refresh()};
-el('paste').onclick=()=>perform('paste');el('send').onclick=()=>perform('send');
-for(const b of document.querySelectorAll('button'))b.onmousedown=e=>e.preventDefault();
-applyLang();
-check();setInterval(()=>{if(!document.hidden)check()},1000);window.onfocus=check;
-</script></html>
+function change(text){const was=box.value;box.value=text;previous=was;clearTimeout(autoTimer);grow(box);box.focus();refresh()}
+el('undo').onclick=()=>change(previous);
+el('clear').onclick=()=>change('');
+el('newline').onclick=()=>{previous=box.value;box.setRangeText('\n',box.selectionStart,box.selectionEnd,'end');grow(box);box.focus();refresh();schedule()};
+el('paste').onclick=()=>{clearTimeout(autoTimer);sendDraft(false)};
+el('send').onclick=()=>{clearTimeout(autoTimer);sendDraft(false);if(live&&sessBox.value!==live.text)flushEdit();enqueue({a:'enter'})};
+el('endSession').onclick=()=>{if(live&&sessBox.value!==live.text)flushEdit();enqueue({a:'new'})};
+el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
+// Keep the keyboard open when a button is tapped.
+document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
+
+// ---- Language ----------------------------------------------------------------------
+function applyLang(){
+ S=L[lang];document.documentElement.lang=lang;
+ for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
+ box.placeholder=S.placeholder;box.setAttribute('aria-label',S.placeholder);
+ sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.liveTitle);
+ for(const b of el('lang').children)b.className=b.dataset.lang===lang?'on':'';
+ el('ver').textContent='v'+APP_VERSION+(lastRtt?' · '+lastRtt+' ms':'');
+ renderLive();renderHist();renderPending();updateConn();
+}
+el('lang').onclick=e=>{const b=e.target.closest('[data-lang]');if(!b)return;lang=b.dataset.lang;try{localStorage.setItem('lang',lang)}catch{}applyLang()};
+
+// ---- Start -------------------------------------------------------------------------
+if(live)sessBox.value=live.text;
+applyLang();grow(box);
+openSocket();
+setInterval(tick,1000);
+</script></body></html>
