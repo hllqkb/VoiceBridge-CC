@@ -216,13 +216,38 @@ final class Client {
 }
 typealias Reply=([String:Any])->Void
 
-class Receiver:NSObject,NSApplicationDelegate {
+// ---- Pairing by code ------------------------------------------------------------
+// The dry-run instance keeps its own key and code so tests never touch the real pairing.
+let pairKeyName = dryRun ? "pair-dryrun":"pair"
+let pairCodeName = dryRun ? "pairCode-dryrun":"pairCode"
+let pairMaxFails = 5
+let pairLockSeconds:Double = dryRun ? (Double(argValue("--lockout-seconds") ?? "") ?? 60):60
+func newPairCode()->String {String(format:"%06d",Int.random(in:0..<1_000_000))}
+func spaced(_ code:String)->String {code.count==6 ? code.prefix(3)+" "+code.suffix(3):code}
+/// Compares without stopping at the first difference, so timing says nothing about the code.
+func constantTimeEqual(_ given:String,_ secret:String)->Bool {
+    let x=Array(given.utf8),y=Array(secret.utf8)
+    var diff:UInt8 = x.count==y.count ? 0:1
+    for i in 0..<y.count {diff |= y[i] ^ (i<x.count ? x[i]:0)}
+    return diff==0
+}
+
+class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate {
     var tray:NSStatusItem?
     var window:NSWindow!
     var listener:NWListener?
     var wsListener:NWListener?
     var ip=""
-    var key=defaults.string(forKey:"pair") ?? UUID().uuidString
+    var key=defaults.string(forKey:pairKeyName) ?? UUID().uuidString
+    /// Short code a phone can type instead of scanning; it is exchanged for `key`.
+    var code=defaults.string(forKey:pairCodeName) ?? newPairCode()
+    var pairFails=[Date]()
+    var pairLockedUntil=Date.distantPast
+    /// The code is only accepted for a while after the pairing window or the menu was opened.
+    var armedUntil=Date.distantPast
+    var fakeArmed=true
+    var linkItem:NSMenuItem?
+    var codeItem:NSMenuItem?
     var lastTrusted=false
     let blocked:Set<String>=["com.apple.finder","io.github.diegoyleowu.VoiceBridge","com.apple.systempreferences","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
     var url:String {"http://"+ip+":\(port)/"}
@@ -310,7 +335,7 @@ class Receiver:NSObject,NSApplicationDelegate {
     // ---- App lifecycle ----
     func applicationDidFinishLaunching(_ notice:Notification){
         rotateLogIfLarge()
-        defaults.set(key,forKey:"pair")
+        defaults.set(key,forKey:pairKeyName);defaults.set(code,forKey:pairCodeName)
         lastTrusted=trusted()
         vlog("launch version=\(appVersion) port=\(port) ws=\(wsPort) dryrun=\(dryRun) trusted=\(lastTrusted) boot=\(boot) page=\(pageTag)")
         if !dryRun {
@@ -318,8 +343,12 @@ class Receiver:NSObject,NSApplicationDelegate {
             item.button?.image=NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"VoiceBridge")
             item.button?.toolTip="VoiceBridge"
             let menu=NSMenu()
+            menu.delegate=self;menu.autoenablesItems=false
+            menu.addItem(withTitle:t("menu_pair","Pair phone"),action:#selector(show),keyEquivalent:"").target=self
+            linkItem=menu.addItem(withTitle:"",action:#selector(copyLink(_:)),keyEquivalent:"");linkItem?.target=self
+            codeItem=menu.addItem(withTitle:"",action:#selector(copyCode(_:)),keyEquivalent:"");codeItem?.target=self
+            menu.addItem(.separator())
             for (name,action) in [
-                (t("menu_pair","Pair phone"),#selector(show)),
                 (t("menu_ax","Enable Accessibility"),#selector(permission)),
                 (t("menu_reset","Reset pairing"),#selector(reset)),
                 (t("menu_quit","Quit VoiceBridge"),#selector(quit))
@@ -330,7 +359,7 @@ class Receiver:NSObject,NSApplicationDelegate {
             tray=item
         }
         if launchArgs.contains("--dark") {NSApp.appearance=NSAppearance(named:.darkAqua)}
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:612),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:752),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title="VoiceBridge";window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true
         window.isReleasedWhenClosed=false;window.center()
         connect()
@@ -338,6 +367,7 @@ class Receiver:NSObject,NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in
             guard let self else{return}
             if address() != self.ip || self.listener==nil || self.wsListener==nil {self.connect()}
+            if self.window.isVisible {self.armedUntil=Date().addingTimeInterval(600)}
             // Cheap periodic re-check: Accessibility grant, focused window, idle session.
             if self.trusted() != self.lastTrusted || (self.cur != nil && self.staleReason(self.cur!,self.front()) != nil) {self.environmentChanged()}
             for c in self.clients.values where Date().timeIntervalSince(c.lastSeen)>45 {self.drop(c,"silent for 45s")}
@@ -354,10 +384,56 @@ class Receiver:NSObject,NSApplicationDelegate {
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {show();return true}
     @objc func quit(){NSApp.terminate(nil)}
-    @objc func reset(){
-        key=UUID().uuidString;defaults.set(key,forKey:"pair")
+    /// New key and new code: every paired phone has to pair again.
+    func resetPairing(){
+        key=UUID().uuidString;code=newPairCode()
+        defaults.set(key,forKey:pairKeyName);defaults.set(code,forKey:pairCodeName)
+        pairFails.removeAll();pairLockedUntil=Date.distantPast
+        vlog("pairing reset: new key and code, dropping \(clients.count) clients")
         for c in clients.values {drop(c,"pairing reset")}
-        show()
+    }
+    @objc func reset(){resetPairing();show()}
+    func menuWillOpen(_ menu:NSMenu){
+        armedUntil=Date().addingTimeInterval(600)
+        let serving = !ip.isEmpty
+        linkItem?.title=t("menu_copy_link","Copy link")+"   "+(serving ? url:"-");linkItem?.isEnabled=serving
+        codeItem?.title=t("menu_copy_code","Copy pairing code")+"   "+spaced(code);codeItem?.isEnabled=serving
+    }
+    func copyToClipboard(_ text:String,_ sender:Any?){
+        let pb=NSPasteboard.general;pb.clearContents();pb.setString(text,forType:.string)
+        guard let b=sender as? NSButton else{return}
+        let old=b.attributedTitle
+        b.attributedTitle=NSAttributedString(string:t("copied","Copied"),attributes:old.attributes(at:0,effectiveRange:nil))
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.4){b.attributedTitle=old}
+    }
+    @objc func copyLink(_ sender:Any?){copyToClipboard(url,sender)}
+    @objc func copyCode(_ sender:Any?){copyToClipboard(code,sender)}
+    /// Exchanges the short code for the pairing key. Wrong guesses are counted
+    /// across all phones: five within a minute close the door for a while.
+    func pairAttempt(_ m:[String:Any],from who:String)->[String:Any] {
+        let now=Date()
+        if now<pairLockedUntil {
+            vlog("pair attempt from \(who): refused, locked")
+            return ["code":"pair_locked","wait":Int(pairLockedUntil.timeIntervalSince(now).rounded(.up))]
+        }
+        guard dryRun ? fakeArmed:now<armedUntil else{
+            vlog("pair attempt from \(who): refused, pairing window not opened recently")
+            return ["code":"pair_closed"]
+        }
+        let given=String((m["code"] as? String ?? "").filter{("0"..."9").contains($0)}.prefix(12))
+        if constantTimeEqual(given,code) {
+            // Wrong guesses stay counted: the limit is per minute overall, whoever else succeeds.
+            vlog("pair attempt from \(who): ok")
+            return ["ok":true,"code":"paired","key":key]
+        }
+        pairFails=pairFails.filter{now.timeIntervalSince($0)<60}+[now]
+        if pairFails.count>=pairMaxFails {
+            pairFails.removeAll();pairLockedUntil=now.addingTimeInterval(pairLockSeconds)
+            vlog("pair attempt from \(who): wrong, \(pairMaxFails) wrong within a minute, locked for \(Int(pairLockSeconds))s")
+            return ["code":"pair_locked","wait":Int(pairLockSeconds)]
+        }
+        vlog("pair attempt from \(who): wrong, fails=\(pairFails.count)")
+        return ["code":"pair_wrong","left":pairMaxFails-pairFails.count]
     }
     @objc func permission(){
         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -376,7 +452,7 @@ class Receiver:NSObject,NSApplicationDelegate {
         }
         let bg=rgb(0xF5F4EE,0x1F1E1D),surface=rgb(0xFDFCFA,0x2A2927),ink=rgb(0x1F1E1D,0xF5F4EE),muted=rgb(0x73726C,0xA6A39A),faint=rgb(0xA19E94,0x7C7A72)
         let accent=rgb(0xC96442,0xD97757),line=rgb(0xE4E1D6,0x3D3C38),okGreen=rgb(0x5F8B5A,0x8DB588),warn=rgb(0xC08A2E,0xD4A650)
-        let W:CGFloat=420,H:CGFloat=612,inset:CGFloat=36
+        let W:CGFloat=420,H:CGFloat=752,inset:CGFloat=36
         let view=NSView(frame:NSRect(x:0,y:0,width:W,height:H))
         view.wantsLayer=true;view.layer?.backgroundColor=bg.cgColor
         window.backgroundColor=bg
@@ -403,7 +479,7 @@ class Receiver:NSObject,NSApplicationDelegate {
         label(t("win_title","Scan with your phone"),in:view,NSRect(x:inset,y:H-108,width:W-inset*2,height:34),serif(24,.semibold),ink)
         label(t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),in:view,NSRect(x:inset,y:H-150,width:W-inset*2,height:36),.systemFont(ofSize:13),muted)
         // 2. QR code
-        let cardSize:CGFloat=232
+        let cardSize:CGFloat=200
         let card=box(NSRect(x:(W-cardSize)/2,y:H-164-cardSize,width:cardSize,height:cardSize),.white,radius:22)
         card.shadow={let s=NSShadow();s.shadowColor=NSColor.black.withAlphaComponent(dark ? 0.35:0.08);s.shadowBlurRadius=18;s.shadowOffset=NSSize(width:0,height:-6);return s}()
         let serving = !ip.isEmpty && listener?.state == .ready
@@ -423,9 +499,34 @@ class Receiver:NSObject,NSApplicationDelegate {
         } else {
             label(ip.isEmpty ? t("no_lan","Connect to Wi-Fi first"):t("starting","Starting, please wait…"),in:card,NSRect(x:20,y:cardSize/2-22,width:cardSize-40,height:44),.systemFont(ofSize:14),NSColor(srgbRed:0.45,green:0.45,blue:0.42,alpha:1))
         }
-        // 3. Status: two labelled rows in one group
+        // 3. Pairing without the camera: link and code, each with a copy button
+        func pill(_ title:String,_ action:Selector,_ frame:NSRect,filled:Bool)->NSButton {
+            let b=NSButton(title:"",target:self,action:action)
+            b.isBordered=false;b.wantsLayer=true;b.frame=frame
+            b.layer?.cornerRadius=frame.height/2
+            if filled {b.layer?.backgroundColor=accent.cgColor} else {b.layer?.borderWidth=1;b.layer?.borderColor=line.cgColor}
+            let para=NSMutableParagraphStyle();para.alignment = .center
+            b.attributedTitle=NSAttributedString(string:title,attributes:[.foregroundColor:filled ? NSColor.white:muted,.font:NSFont.systemFont(ofSize:12.5,weight:.medium),.paragraphStyle:para])
+            return b
+        }
+        label(t("pair_manual","No camera? Open the link in your phone browser and enter the code"),in:view,NSRect(x:inset+4,y:card.frame.minY-20-16,width:W-inset*2-8,height:16),.systemFont(ofSize:12),faint,.left)
+        let pairH:CGFloat=58
+        let pairGroup=box(NSRect(x:inset,y:card.frame.minY-44-pairH*2,width:W-inset*2,height:pairH*2),surface,radius:16)
+        let pairLine=NSView(frame:NSRect(x:16,y:pairH,width:pairGroup.frame.width-16,height:1))
+        pairLine.wantsLayer=true;pairLine.layer?.backgroundColor=line.cgColor;pairGroup.addSubview(pairLine)
+        let preview=argValue("--render-window") != nil
+        func pairRow(_ index:Int,_ name:String,_ value:String,_ font:NSFont,_ action:Selector){
+            let y0:CGFloat=index==0 ? pairH:0
+            label(name,in:pairGroup,NSRect(x:16,y:y0+35,width:200,height:15),.systemFont(ofSize:11.5),faint,.left)
+            let v=label(value,in:pairGroup,NSRect(x:16,y:y0+7,width:pairGroup.frame.width-32-66,height:26),font,ink,.left)
+            v.maximumNumberOfLines=1;v.isSelectable=true
+            if serving {pairGroup.addSubview(pill(t("copy","Copy"),action,NSRect(x:pairGroup.frame.width-16-58,y:y0+15,width:58,height:28),filled:false))}
+        }
+        pairRow(0,t("row_link","Link"),serving ? url:"-",.monospacedDigitSystemFont(ofSize:15,weight:.medium),#selector(copyLink(_:)))
+        pairRow(1,t("row_code","Pairing code"),serving ? spaced(preview ? "482913":code):"-",.monospacedDigitSystemFont(ofSize:22,weight:.semibold),#selector(copyCode(_:)))
+        // 4. Status: two labelled rows in one group
         let rowH:CGFloat=46
-        let group=box(NSRect(x:inset,y:card.frame.minY-22-rowH*2,width:W-inset*2,height:rowH*2),surface,radius:16)
+        let group=box(NSRect(x:inset,y:pairGroup.frame.minY-14-rowH*2,width:W-inset*2,height:rowH*2),surface,radius:16)
         let divider=NSView(frame:NSRect(x:16,y:rowH,width:group.frame.width-16,height:1))
         divider.wantsLayer=true;divider.layer?.backgroundColor=line.cgColor;group.addSubview(divider)
         let half=(group.frame.width-32)/2
@@ -438,21 +539,16 @@ class Receiver:NSObject,NSApplicationDelegate {
         let isTrusted=trusted(); lastTrusted=isTrusted
         row(1,t("row_paste","Auto-paste"),isTrusted ? t("state_on","On"):"",okGreen)
         if !isTrusted {
-            let b=NSButton(title:"",target:self,action:#selector(permission))
-            b.isBordered=false;b.wantsLayer=true
-            b.frame=NSRect(x:group.frame.width-16-132,y:8,width:132,height:30)
-            b.layer?.cornerRadius=15;b.layer?.backgroundColor=accent.cgColor
-            let para=NSMutableParagraphStyle();para.alignment = .center
-            b.attributedTitle=NSAttributedString(string:t("enable_ax","Enable in Settings"),attributes:[.foregroundColor:NSColor.white,.font:NSFont.systemFont(ofSize:12.5,weight:.medium),.paragraphStyle:para])
-            group.addSubview(b)
+            group.addSubview(pill(t("enable_ax","Enable in Settings"),#selector(permission),NSRect(x:group.frame.width-16-132,y:8,width:132,height:30),filled:true))
         }
-        // 4. How to use
+        // 5. How to use
         let tipTop=group.frame.minY-22
         label(t("how_title","HOW TO USE"),in:view,NSRect(x:inset+4,y:tipTop-16,width:W-inset*2-8,height:16),.systemFont(ofSize:11,weight:.medium),faint,.left)
         label(t("win_tip","Click the target input box on the computer first, then use the mic on your phone keyboard"),in:view,NSRect(x:inset+4,y:tipTop-16-6-36,width:W-inset*2-8,height:36),.systemFont(ofSize:13),muted,.left)
         label("v"+appVersion,in:view,NSRect(x:inset,y:14,width:W-inset*2,height:14),.systemFont(ofSize:10),faint)
     }
     @objc func show(){
+        armedUntil=Date().addingTimeInterval(600)
         buildWindowContent()
         window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
     }
@@ -633,6 +729,18 @@ class Receiver:NSObject,NSApplicationDelegate {
                 return
             }
             if method=="GET" && (rawPath=="/" || rawPath=="/index.html"){finished();self.reply(c,page,200,"text/html");return}
+            if method=="POST" && rawPath=="/pair" {
+                // No pairing key yet, so only the Host/Origin checks and the attempt limit apply.
+                guard (h["origin"]==nil || h["origin"]==String(self.url.dropLast())),
+                      let size=Int(h["content-length"] ?? ""),size>0,size<2000 else{finished();self.reply(c,Data(),403);return}
+                let body=data[marker.upperBound...]
+                if body.count<size{self.read(c,data,t0,finished);return}
+                finished()
+                let m=((try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any]) ?? [:]
+                var who="\(c.endpoint)"
+                if case let .hostPort(host,_)=c.endpoint {who="\(host)"}
+                self.reply(c,json(self.pairAttempt(m,from:who)));return
+            }
             guard method=="POST",rawPath=="/api",h["x-pair"]==self.key,
                   (h["origin"]==nil || h["origin"]==String(self.url.dropLast())),
                   let size=Int(h["content-length"] ?? ""),size>0,size<250000 else{finished();self.reply(c,Data(),403);return}
@@ -681,6 +789,8 @@ class Receiver:NSObject,NSApplicationDelegate {
             if let b=m["bid"] as? String {fakeFront.bid=b}
             if let w=m["win"] as? Int {fakeFront.win=w}
             if let tr=m["trusted"] as? Bool {fakeTrusted=tr}
+            if let armed=m["armed"] as? Bool {fakeArmed=armed}
+            if (m["reset"] as? Bool)==true {resetPairing()}
             environmentChanged()
             reply(["ok":true,"st":state(),"field":dryField])
         case "paste","edit","enter","new":

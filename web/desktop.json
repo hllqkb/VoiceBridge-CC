@@ -17,7 +17,14 @@
     "row_paste": "Auto-paste",
     "state_on": "On",
     "enable_ax": "Enable in Settings",
-    "how_title": "HOW TO USE"
+    "how_title": "HOW TO USE",
+    "menu_copy_link": "Copy link",
+    "menu_copy_code": "Copy pairing code",
+    "pair_manual": "No camera? Open the link in your phone browser and enter the code",
+    "row_link": "Link",
+    "row_code": "Pairing code",
+    "copy": "Copy",
+    "copied": "Copied"
   },
   "zh": {
     "menu_pair": "手机扫码配对",
@@ -37,7 +44,14 @@
     "row_paste": "自动粘贴",
     "state_on": "已开启",
     "enable_ax": "去系统设置开启",
-    "how_title": "使用方法"
+    "how_title": "使用方法",
+    "menu_copy_link": "复制链接",
+    "menu_copy_code": "复制配对码",
+    "pair_manual": "不方便扫码？在手机浏览器打开链接，再输入配对码",
+    "row_link": "链接",
+    "row_code": "配对码",
+    "copy": "复制",
+    "copied": "已复制"
   },
   "zh-TW": {
     "menu_pair": "手機掃碼配對",
@@ -57,7 +71,14 @@
     "row_paste": "自動貼上",
     "state_on": "已開啟",
     "enable_ax": "前往系統設定開啟",
-    "how_title": "使用方法"
+    "how_title": "使用方法",
+    "menu_copy_link": "複製連結",
+    "menu_copy_code": "複製配對碼",
+    "pair_manual": "不方便掃碼？在手機瀏覽器開啟連結，再輸入配對碼",
+    "row_link": "連結",
+    "row_code": "配對碼",
+    "copy": "複製",
+    "copied": "已複製"
   },
   "es": {
     "menu_pair": "Vincular móvil",
