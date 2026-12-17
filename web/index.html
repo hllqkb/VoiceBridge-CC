@@ -22,6 +22,8 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .logo{width:28px;height:28px;display:block;flex:none}
 .pill{display:inline-flex;align-items:center;gap:8px;max-width:46%;height:36px;padding:0 13px 0 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:13px;color:var(--ink2)}
 .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill .chev{flex:none;width:13px;height:13px;margin:0 -3px 0 -2px;color:var(--faint)}
+.pill:active{background:var(--sunken)}
 .pill i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint);transition:background .3s}
 .pill.ok i{background:var(--ok)}
 .pill.wait i{background:var(--wait);animation:pulse 1.4s ease-in-out infinite}
@@ -108,7 +110,7 @@ h2{font:600 18px/1.3 var(--serif);margin:0;flex:1}
 .sheet{width:100%;max-width:580px;max-height:88dvh;overflow:auto;background:var(--bg);border-radius:26px 26px 0 0;padding:10px max(18px,env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));box-shadow:0 -10px 40px rgba(0,0,0,.18)}
 .grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
 .sheet-head{display:flex;align-items:center;margin-bottom:4px}
-.sheet-head h2{font-size:21px}
+.sheet-head h2{font-size:21px;flex:1}
 .done{color:var(--accent);font-weight:600;min-height:40px;padding:0 6px}
 h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:20px 8px 8px}
 .group{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
@@ -130,6 +132,20 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 .seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .btn{flex:none;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:13.5px;color:var(--ink2);background:var(--surface)}
 .btn:active{background:var(--sunken)}
+/* Window switcher sheet */
+.app{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 16px;text-align:left}
+.app b{flex:1;min-width:0;font-weight:600;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.win{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 16px 8px 30px;text-align:left;border-top:1px solid var(--line)}
+.win .t{flex:1;min-width:0}
+.win .t span{display:block;font-size:14.5px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.win .t small{display:block;font-size:12px;color:var(--faint);margin-top:1px}
+.win.min .t span{color:var(--faint)}
+.app:active,.win:active{background:var(--sunken)}
+.win.here .t span,.app.here b{color:var(--accent)}
+.swnote{margin:0;padding:10px 16px 12px 30px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.55;color:var(--muted)}
+.swnote .btn{margin-top:8px}
+.sheet .group+.group{margin-top:10px}
+#swState{margin:14px 8px 10px;font-size:13.5px;color:var(--muted);min-height:20px}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .field{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:15px;outline:none}
 .field:focus{border-color:var(--accent-hi)}
@@ -143,7 +159,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 </style></head>
 <body><main>
 <header class="bar"><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1>
-<div id="conn" class="pill wait" role="status"><i></i><span id="connText"></span></div>
+<button id="conn" class="pill wait"><i></i><span id="connText" role="status"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
 <button class="icon" id="openSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button></header>
 
 <section class="card pair" id="pairView" hidden>
@@ -183,6 +199,13 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 </section>
 </div>
 </main>
+
+<div class="scrim" id="switcher" hidden><div class="sheet" role="dialog" aria-modal="true">
+<div class="grab"></div>
+<div class="sheet-head"><h2 data-i="swTitle"></h2><button class="link" id="swRefresh" data-i="swRefresh"></button><button class="done" id="closeSwitcher" data-i="done"></button></div>
+<p id="swState" role="status"></p>
+<div id="swList"></div>
+</div></div>
 
 <div class="scrim" id="settings" hidden><div class="sheet" role="dialog" aria-modal="true">
 <div class="grab"></div>
@@ -239,6 +262,9 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  phrTitle:'快捷短语',phrSub:'点一下：输入到电脑并回车。长按：放进输入框，不发送',add:'添加',phrNew:'新短语',phrUp:'上移',phrDown:'下移',phrDel:'删除',phrInserted:'已放进输入框',phraseDropped:'短语 15 秒内没能送达，已取消。',
  secTitle:'安全连接',secOn:'已通过 https 连接。可以在浏览器菜单里选添加到主屏幕',secOnApp:'已通过 https 连接，正以应用方式运行',secOff:'当前是普通连接。安装一次证书后，才能保持屏幕常亮、添加到主屏幕',secNone:'这台电脑没能启用 https，只能用普通连接',secWarn:'已通过 https 连接，但手机还没有信任证书，不能添加到主屏幕',secBtn:'去安装',
  awake:'保持屏幕常亮',awakeOn:'页面在前台并且已连接时，屏幕不会自动熄灭',awakeNeed:'需要先开启安全连接',awakeFail:'浏览器没有允许，可能是省电模式',awakeOff:'打开后，页面在前台并且已连接时，屏幕不会自动熄灭',
+ swTitle:'切换窗口',swRefresh:'刷新',swLoading:'正在读取电脑上的窗口',swHint:'点一个应用、窗口或标签页，电脑就切换过去',swOffline:'还没连上电脑',swFail:'没能读到窗口列表，请点刷新',swNoAx:'电脑未开启辅助功能，只能切换应用，不能选窗口',swHere:'当前',swMin:'已最小化',swUntitled:'未命名窗口',
+ swTab:'窗口 {w} · 标签 {t}',swPane:' · 分屏 {p}',swAsk:'还可以列出 iTerm2 的每个标签页和分屏。需要在电脑上允许一次。',swAskBtn:'去电脑上允许',swAsking:'请看电脑屏幕，在弹出的提示里点允许',swDenied:'电脑没有允许 VoiceBridge 控制 iTerm2，所以只能切换到窗口。要列出标签页和分屏，请在电脑上打开：系统设置 > 隐私与安全性 > 自动化 > VoiceBridge，打开 iTerm2。',
+ switched:'已切换到 {arg}',switch_stale:'窗口有变化，列表已刷新，请再点一次',switch_gone:'这个应用或窗口已经不在了，列表已刷新',switch_no_ax:'电脑未开启辅助功能，不能切换到指定窗口',switch_denied:'电脑没有允许控制 iTerm2',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
  autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
  connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
@@ -265,6 +291,9 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  phrTitle:'Quick phrases',phrSub:'Tap: type on the computer and press Enter. Long press: put it in the input box without sending',add:'Add',phrNew:'New phrase',phrUp:'Move up',phrDown:'Move down',phrDel:'Delete',phrInserted:'Added to the input box',phraseDropped:'A phrase could not be delivered within 15 seconds and was cancelled.',
  secTitle:'Secure connection',secOn:'Connected over https. Use Add to Home screen in the browser menu to install',secOnApp:'Connected over https, running as an app',secOff:'This is a plain connection. Install the certificate once to keep the screen awake and add to the Home screen',secNone:'This computer could not turn on https; only the plain connection works',secWarn:'Connected over https, but the phone does not trust the certificate yet, so it cannot be added to the Home screen',secBtn:'Set up',
  awake:'Keep screen awake',awakeOn:'While this page is in front and connected, the screen stays on',awakeNeed:'Needs the secure connection first',awakeFail:'The browser refused, possibly because of battery saver',awakeOff:'When on, the screen stays on while this page is in front and connected',
+ swTitle:'Switch window',swRefresh:'Refresh',swLoading:'Reading the windows on the computer',swHint:'Tap an app, a window or a tab and the computer switches to it',swOffline:'Not connected to the computer yet',swFail:'Could not read the window list; tap Refresh',swNoAx:'Accessibility is off on the computer, so only apps can be switched, not single windows',swHere:'Current',swMin:'Minimized',swUntitled:'Untitled window',
+ swTab:'Window {w} · tab {t}',swPane:' · pane {p}',swAsk:'iTerm2 tabs and split panes can be listed too. This needs to be allowed once on the computer.',swAskBtn:'Allow on the computer',swAsking:'Look at the computer screen and click Allow in the prompt',swDenied:'The computer does not let VoiceBridge control iTerm2, so only its windows are listed. To list tabs and panes, open System Settings > Privacy & Security > Automation > VoiceBridge on the computer and switch iTerm2 on.',
+ switched:'Switched to {arg}',switch_stale:'The windows changed; the list was refreshed, tap again',switch_gone:'That app or window is gone; the list was refreshed',switch_no_ax:'Accessibility is off on the computer, so a single window cannot be chosen',switch_denied:'The computer does not allow controlling iTerm2',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
  autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
  connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
@@ -867,6 +896,70 @@ function addPhrase(){const t=el('phrNew').value.trim();if(!t)return;el('phrNew')
 el('phrAdd').onclick=addPhrase;
 el('phrNew').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPhrase()}});
 
+// ---- Window switcher --------------------------------------------------------------------
+// Opened from the pill in the header, which already shows the computer's frontmost app.
+let swBusy=false,swData=null;
+function renderSwitcher(){
+ const wrap=el('swList');wrap.textContent='';
+ if(!swData)return;
+ for(const a of swData.apps){
+  const group=make('div','group');
+  const head=make('button','app'+(a.front?' here':''));head.append(make('b','',a.name));
+  if(a.front)head.append(make('span','badge live',S.swHere));
+  head.onclick=()=>switchTo(a.id);group.append(head);
+  const row=(id,title,sub,cls,here)=>{
+   const b=make('button','win'+(cls?' '+cls:'')+(here?' here':'')),t=make('div','t');
+   t.append(make('span','',title));if(sub)t.append(make('small','',sub));
+   b.append(t);b.onclick=()=>switchTo(id);group.append(b);
+  };
+  // iTerm2: when its tabs and panes are known they replace the plain window list.
+  if(a.iterm==='ok'&&a.sessions&&a.sessions.length){
+   for(const x of a.sessions)row(x.id,x.name,S.swTab.replace('{w}',x.win).replace('{t}',x.tab)+(x.panes>1?S.swPane.replace('{p}',x.pane):''),'',x.cur);
+  }else{
+   // A single window adds nothing over the app row itself, unless it is minimized.
+   if(a.windows.length>1||a.windows.some(w=>w.min))for(const w of a.windows)row(w.id,w.title||S.swUntitled,w.min?S.swMin:'',w.min?'min':'',w.cur);
+   if(a.iterm==='ask'||a.iterm==='denied'){
+    const n=make('p','swnote',a.iterm==='ask'?S.swAsk:S.swDenied);
+    if(a.iterm==='ask'){const b=make('button','btn',S.swAskBtn);b.style.display='block';b.onclick=()=>loadTargets(true);n.append(b)}
+    group.append(n);
+   }
+  }
+  wrap.append(group);
+ }
+}
+async function loadTargets(ask){
+ if(swBusy)return;
+ if(!link){el('swState').textContent=S.swOffline;return}
+ swBusy=true;el('swState').textContent=ask?S.swAsking:S.swLoading;
+ try{
+  // Asking may wait for the user to answer a prompt on the computer.
+  const r=await transport(ask?{a:'targets',ask:true}:{a:'targets'},ask?95000:8000);
+  if(!r.ok)throw Error('failed');
+  swData=r;el('swState').textContent=r.ax?S.swHint:S.swNoAx;renderSwitcher();
+ }catch{el('swState').textContent=S.swFail}
+ finally{swBusy=false}
+}
+async function switchTo(target){
+ if(swBusy||!link)return;
+ swBusy=true;let r=null;
+ try{r=await transport({a:'switch',id:newId(),target},9000)}catch{}
+ swBusy=false;
+ if(!r){el('swState').textContent=S.swFail;return}
+ if(r.hist)mergeHist(r.hist);
+ if(r.st)applyState(r.st);
+ if(r.ok){openSwitcher(false);sayCode(r,'good');return}
+ await loadTargets(false);
+ if(S[r.code])el('swState').textContent=fmt(S[r.code],r);
+}
+function openSwitcher(open){
+ el('switcher').hidden=!open;
+ if(open){if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();swData=null;renderSwitcher();loadTargets(false)}
+}
+el('conn').onclick=()=>{if(key&&!rescan)openSwitcher(true)};
+el('closeSwitcher').onclick=()=>openSwitcher(false);
+el('swRefresh').onclick=()=>loadTargets(false);
+el('switcher').addEventListener('click',e=>{if(e.target===el('switcher'))openSwitcher(false)});
+
 // ---- Pairing by code -----------------------------------------------------------------
 let wantPair=false,pairBusy=false,pairLockUntil=0,pairNote='';
 const codeBox=el('code');
@@ -958,7 +1051,7 @@ function applyLang(){
  for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
  box.placeholder=S.placeholder;box.setAttribute('aria-label',S.placeholder);
  sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.liveTitle);
- el('openSettings').setAttribute('aria-label',S.settings);codeBox.setAttribute('aria-label',S.pairLead);
+ el('openSettings').setAttribute('aria-label',S.settings);el('conn').setAttribute('aria-label',S.swTitle);renderSwitcher();codeBox.setAttribute('aria-label',S.pairLead);
  renderLive();renderHist();renderPending();updateConn();renderSettings();
 }
 
