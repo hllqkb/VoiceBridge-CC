@@ -7,6 +7,7 @@ import CoreImage
 // --port N                HTTP port (WebSocket uses N+1); default 48627
 // --dryrun                never touch the clipboard or post key events; log the exact
 //                         sequences instead and simulate the frontmost app (for tests)
+// --data-dir PATH        where the local CA and server certificate live
 // --log PATH              log file (default ~/Library/Logs/VoiceBridge.log)
 // --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark,
 //                         --compact for the compact bar, --phones N for N connected phones)
@@ -19,6 +20,9 @@ func argValue(_ name:String)->String? {
 let dryRun = launchArgs.contains("--dryrun")
 let port = Int(argValue("--port") ?? "") ?? 48627
 let wsPort = port+1
+/// https and wss sit two ports above their plain counterparts.
+let tlsPort = port+2
+let wssPort = port+3
 let defaults = UserDefaults.standard
 let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
 let pageSource = try! Data(contentsOf: Bundle.main.url(forResource:"index",withExtension:"html")!)
@@ -30,6 +34,16 @@ let pageTag: String = {
     return String(format:"%08x",h)
 }()
 let page = Data(String(decoding:pageSource,as:UTF8.self).replacingOccurrences(of:"__PAGE_TAG__",with:pageTag).replacingOccurrences(of:"__APP_VERSION__",with:appVersion).utf8)
+func resource(_ name:String,_ ext:String)->Data {(Bundle.main.url(forResource:name,withExtension:ext).flatMap{try? Data(contentsOf:$0)}) ?? Data()}
+func tagged(_ d:Data)->Data {Data(String(decoding:d,as:UTF8.self).replacingOccurrences(of:"__PAGE_TAG__",with:pageTag).replacingOccurrences(of:"__APP_VERSION__",with:appVersion).utf8)}
+let landingPage = tagged(resource("landing","html"))
+let serviceWorker = tagged(resource("sw","js"))
+let webManifest = resource("manifest","webmanifest")
+let dataDir: URL = {
+    if let p=argValue("--data-dir") {return URL(fileURLWithPath:p)}
+    let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first ?? FileManager.default.homeDirectoryForCurrentUser
+    return base.appendingPathComponent(dryRun ? "VoiceBridge-dryrun":"VoiceBridge")
+}()
 let strings: [String:String] = {
     guard let url = Bundle.main.url(forResource:"desktop",withExtension:"json"),
           let data = try? Data(contentsOf:url),
@@ -214,6 +228,7 @@ final class Client {
     var lastSeen=Date()
     var messages=0
     var gone=false
+    var secure=false
     init(_ c:NWConnection,_ n:Int){conn=c;self.n=n}
 }
 typealias Reply=([String:Any])->Void
@@ -229,6 +244,8 @@ let autoCollapseKey = dryRun ? "autoCollapse-dryrun":"autoCollapse"
 let fullSize = NSSize(width:420,height:752)
 let compactSize = NSSize(width:320,height:48)
 let rendering = argValue("--render-window") != nil
+let phrasesName = dryRun ? "phrases-dryrun":"phrases"
+let defaultPhrases = ["继续","可以归档吗","好的，开干"]
 let pairMaxFails = 5
 let pairLockSeconds:Double = dryRun ? (Double(argValue("--lockout-seconds") ?? "") ?? 60):60
 func newPairCode()->String {String(format:"%06d",Int.random(in:0..<1_000_000))}
@@ -246,6 +263,13 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     var window:NSWindow!
     var listener:NWListener?
     var wsListener:NWListener?
+    var tlsListener:NWListener?
+    var wssListener:NWListener?
+    /// Server identity for https; nil when it could not be set up (https is then simply off).
+    var tlsIdentity:sec_identity_t?
+    var caData:Data?
+    /// Quick phrases, kept on the Mac so every paired phone sees the same list.
+    var phrases=defaults.stringArray(forKey:phrasesName) ?? defaultPhrases
     var ip=""
     var key=defaults.string(forKey:pairKeyName) ?? UUID().uuidString
     /// Short code a phone can type instead of scanning; it is exchanged for `key`.
@@ -329,7 +353,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     func state()->[String:Any] {
         let f=front(),tr=trusted(),ready=isReady(f,tr)
         var s:[String:Any]=["boot":boot,"rev":rev,"front":f?.name ?? "","ready":ready,
-            "hint": !tr ? "no_ax":(ready ? "will_paste":"no_autopaste"),"page":pageTag,"ver":appVersion,"clip":clipboard.restoreEnabled]
+            "hint": !tr ? "no_ax":(ready ? "will_paste":"no_autopaste"),"page":pageTag,"ver":appVersion,"clip":clipboard.restoreEnabled,"phr":phrases,"tls":tlsIdentity != nil]
         if let c=cur {s["sess"]=["sid":c.sid,"app":c.app,"text":c.text,"v":c.v,"t":c.t] as [String:Any]}
         return s
     }
@@ -394,7 +418,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(environmentChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in
             guard let self else{return}
-            if address() != self.ip || self.listener==nil || self.wsListener==nil {self.connect()}
+            if address() != self.ip || self.listener==nil || self.wsListener==nil || (self.tlsIdentity != nil && (self.tlsListener==nil || self.wssListener==nil)) {self.connect()}
             // The code is only on screen in the full window, so only that keeps pairing open.
             if self.window.isVisible && !self.compact {self.armedUntil=Date().addingTimeInterval(600)}
             // Cheap periodic re-check: Accessibility grant, focused window, idle session.
@@ -681,25 +705,69 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     }
 
     // ---- Listeners ----
+    // Four ports: http and ws as before, plus https and wss (same handlers behind TLS)
+    // once the local certificate is ready.
+    var origins:Set<String> {["http://\(ip):\(port)","https://\(ip):\(tlsPort)"]}
     func connect(){
-        listener?.cancel();listener=nil
-        wsListener?.cancel();wsListener=nil
+        for l in [listener,wsListener,tlsListener,wssListener] {l?.cancel()}
+        listener=nil;wsListener=nil;tlsListener=nil;wssListener=nil
         for c in clients.values {drop(c,"listener restart")}
         ip=address()
         vlog("connect ip=\(ip)")
         guard !ip.isEmpty else{return}
-        let config=NWParameters.tcp
+        prepareTLS()
+        listener=startHTTP(secure:false)
+        wsListener=startWebSocket(secure:false)
+        if tlsIdentity != nil {
+            tlsListener=startHTTP(secure:true)
+            wssListener=startWebSocket(secure:true)
+        }
+    }
+    /// Loads (or first creates) the local CA and a certificate for the current IP.
+    func prepareTLS(){
+        tlsIdentity=nil
+        var tls=LocalTLS(dir:dataDir)
+        tls.log={vlog($0)}
+        guard let identity=tls.identity(ip:ip),let wrapped=sec_identity_create(identity) else{
+            vlog("tls: https is off");return
+        }
+        caData=tls.caDER()
+        tlsIdentity=wrapped
+        vlog("tls: https ready on \(tlsPort), wss on \(wssPort), self-check=\(tls.selfCheck(ip:ip))")
+    }
+    func parameters(_ localPort:Int,secure:Bool,keepalive:Bool)->NWParameters? {
+        let tcp=NWProtocolTCP.Options()
+        tcp.noDelay=true
+        if keepalive {tcp.enableKeepalive=true;tcp.keepaliveIdle=15;tcp.keepaliveInterval=5;tcp.keepaliveCount=3}
+        var tls:NWProtocolTLS.Options?
+        if secure {
+            guard let identity=tlsIdentity else{return nil}
+            let options=NWProtocolTLS.Options()
+            sec_protocol_options_set_local_identity(options.securityProtocolOptions,identity)
+            sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions,.TLSv12)
+            tls=options
+        }
+        let config=NWParameters(tls:tls,tcp:tcp)
         // Reply closes each connection from our side, so restarts find the port
         // held by TIME_WAIT sockets for ~30s unless address reuse is allowed.
         config.allowLocalEndpointReuse=true
-        config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(ip),port:NWEndpoint.Port(rawValue:UInt16(port))!)
-        guard let service=try? NWListener(using:config) else{return}
-        listener=service
+        config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(ip),port:NWEndpoint.Port(rawValue:UInt16(localPort))!)
+        return config
+    }
+    func listenerFailed(_ service:NWListener){
+        if listener === service {listener=nil}
+        if wsListener === service {wsListener=nil}
+        if tlsListener === service {tlsListener=nil}
+        if wssListener === service {wssListener=nil}
+    }
+    func startHTTP(secure:Bool)->NWListener? {
+        let localPort=secure ? tlsPort:port,name=secure ? "https listener":"listener"
+        guard let config=parameters(localPort,secure:secure,keepalive:false),let service=try? NWListener(using:config) else{vlog("\(name) could not be created");return nil}
         service.stateUpdateHandler={ [weak self,weak service] state in
-            vlog("listener \(state)")
-            guard let self, self.listener === service else{return}
-            if case .failed=state{self.listener=nil}
-            self.refreshWindow()
+            vlog("\(name) \(state)")
+            guard let self,let service else{return}
+            if case .failed=state{self.listenerFailed(service)}
+            if !secure {self.refreshWindow()}
         }
         service.newConnectionHandler={c in
             c.start(queue:.main)
@@ -715,54 +783,51 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 }
                 self.lastHTTP[who]=t0
             }
-            // A connection that never delivers a full request is evidence for
-            // network trouble between phone and Mac, so it is worth a log line.
+            // A connection that never delivers a full request is evidence for network trouble
+            // between phone and Mac. On the https port it is also what a browser that does not
+            // trust the certificate looks like, so that case is not worth a line.
             DispatchQueue.main.asyncAfter(deadline:.now()+15){
-                if !finished {vlog("http conn from \(c.endpoint) closed after 15s without a complete request")}
+                if !finished && !secure {vlog("http conn from \(c.endpoint) closed after 15s without a complete request")}
                 c.cancel()
             }
-            self.read(c,Data(),t0){finished=true}
+            self.read(c,Data(),t0,secure){finished=true}
         }
         service.start(queue:.main)
-        startWebSocket()
+        return service
     }
     /// Persistent channel for the phone page: one long-lived TCP connection instead
     /// of a new one per request, so a lost SYN cannot stall an action for seconds.
-    func startWebSocket(){
+    func startWebSocket(secure:Bool)->NWListener? {
+        let name=secure ? "wss listener":"ws listener"
         let ws=NWProtocolWebSocket.Options()
         ws.autoReplyPing=true
         ws.maximumMessageSize=1<<20
-        let expectedOrigin=String(url.dropLast())
+        let allowed=origins
         ws.setClientRequestHandler(.main){_,headers in
-            for h in headers where h.name.lowercased()=="origin" && h.value != expectedOrigin {
+            for h in headers where h.name.lowercased()=="origin" && !allowed.contains(h.value) {
                 vlog("ws rejected origin=\(h.value)")
                 return NWProtocolWebSocket.Response(status:.reject,subprotocol:nil)
             }
             return NWProtocolWebSocket.Response(status:.accept,subprotocol:nil)
         }
-        let tcp=NWProtocolTCP.Options()
-        tcp.noDelay=true
-        tcp.enableKeepalive=true;tcp.keepaliveIdle=15;tcp.keepaliveInterval=5;tcp.keepaliveCount=3
-        let config=NWParameters(tls:nil,tcp:tcp)
-        config.allowLocalEndpointReuse=true
-        config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(ip),port:NWEndpoint.Port(rawValue:UInt16(wsPort))!)
+        guard let config=parameters(secure ? wssPort:wsPort,secure:secure,keepalive:true) else{return nil}
         config.defaultProtocolStack.applicationProtocols.insert(ws,at:0)
-        guard let service=try? NWListener(using:config) else{vlog("ws listener could not be created");return}
-        wsListener=service
+        guard let service=try? NWListener(using:config) else{vlog("\(name) could not be created");return nil}
         service.stateUpdateHandler={ [weak self,weak service] state in
-            vlog("ws listener \(state)")
-            guard let self, self.wsListener === service else{return}
-            if case .failed=state{self.wsListener=nil}
+            vlog("\(name) \(state)")
+            guard let self,let service else{return}
+            if case .failed=state{self.listenerFailed(service)}
         }
         service.newConnectionHandler={ [weak self] c in
             guard let self else{return}
             self.clientSeq+=1
             let cl=Client(c,self.clientSeq)
+            cl.secure=secure
             self.clients[ObjectIdentifier(cl)]=cl
             c.stateUpdateHandler={ [weak self,weak cl] state in
                 guard let self,let cl else{return}
                 switch state {
-                case .ready:vlog("ws#\(cl.n) open from \(c.endpoint) clients=\(self.clients.count)")
+                case .ready:vlog("ws#\(cl.n) open from \(c.endpoint) secure=\(secure) clients=\(self.clients.count)")
                 case let .failed(e):self.drop(cl,"failed \(e)")
                 case .cancelled:self.drop(cl,"cancelled")
                 default:break
@@ -772,6 +837,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             self.wsRead(cl)
         }
         service.start(queue:.main)
+        return service
     }
     func drop(_ cl:Client,_ why:String){
         guard !cl.gone else{return}
@@ -823,6 +889,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             cl.authed=true
             phonesChanged(from:before)
         }
+        var m=m
+        m["_secure"]=cl.secure
         handle(m){ [weak self,weak cl] out in
             guard let self,let cl else{return}
             var out=out
@@ -832,53 +900,82 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     }
 
     // ---- HTTP: serves the page, and /api as a fallback transport ----
-    func reply(_ c:NWConnection,_ data:Data,_ code:Int=200,_ type:String="application/json"){
-        let header="HTTP/1.1 \(code) \(code==200 ? "OK":"Denied")\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
-        c.send(content:Data(header.utf8)+data,completion:.contentProcessed{_ in c.cancel()})
+    func reply(_ c:NWConnection,_ data:Data,_ code:Int=200,_ type:String="application/json",extra:[String]=[]){
+        let text=type.hasPrefix("text/") || type.hasSuffix("json")
+        let lines=["HTTP/1.1 \(code) \(code==200 ? "OK":"Denied")","Content-Type: \(type)\(text ? "; charset=utf-8":"")","Content-Length: \(data.count)",
+                   "Cache-Control: no-store","X-Frame-Options: DENY","Referrer-Policy: no-referrer","Connection: close"]+extra
+        c.send(content:Data((lines.joined(separator:"\r\n")+"\r\n\r\n").utf8)+data,completion:.contentProcessed{_ in c.cancel()})
     }
-    func read(_ c:NWConnection,_ prior:Data,_ t0:Date,_ finished:@escaping()->Void){
+    /// Static files. "/" is the setup page over http and the app itself over https.
+    func serveFile(_ c:NWConnection,_ path:String,_ query:String,secure:Bool)->Bool {
+        switch path {
+        case "/","/index.html":
+            if secure || path=="/index.html" {reply(c,page,200,"text/html")}
+            else {reply(c,Data(String(decoding:landingPage,as:UTF8.self).replacingOccurrences(of:"__TLS__",with:tlsIdentity != nil ? "1":"0").utf8),200,"text/html")}
+        case "/app":
+            reply(c,page,200,"text/html")
+        case "/ca.crt":
+            guard let caData else{return false}
+            // Android saves it as a file to install from Settings; iOS wants it inline to offer the profile.
+            reply(c,caData,200,"application/x-x509-ca-cert",extra:query.contains("inline") ? []:["Content-Disposition: attachment; filename=\"VoiceBridge-CA.crt\""])
+        case "/ping":
+            // The setup page (http origin) asks this over https to learn whether the phone trusts the certificate.
+            reply(c,json(["ok":true]),200,"application/json",extra:["Access-Control-Allow-Origin: http://\(ip):\(port)"])
+        case "/manifest.webmanifest":
+            reply(c,webManifest,200,"application/manifest+json")
+        case "/sw.js":
+            reply(c,serviceWorker,200,"text/javascript")
+        case "/icon-192.png","/favicon.ico":
+            reply(c,resource("icon-192","png"),200,"image/png")
+        case "/icon-512.png":
+            reply(c,resource("icon-512","png"),200,"image/png")
+        case "/mic.png":
+            reply(c,resource("mic","png"),200,"image/png")
+        default:
+            return false
+        }
+        return true
+    }
+    func read(_ c:NWConnection,_ prior:Data,_ t0:Date,_ secure:Bool,_ finished:@escaping()->Void){
         c.receive(minimumIncompleteLength:1,maximumLength:65536){ chunk,_,done,error in
             guard let chunk,error==nil,prior.count+chunk.count<=262144 else{finished();c.cancel();return}
             let data=prior+chunk
-            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0,finished);return}
+            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0,secure,finished);return}
             let lines=String(decoding:data[..<marker.lowerBound],as:UTF8.self).components(separatedBy:"\r\n")
             var h=[String:String]()
             for line in lines.dropFirst(){
                 let pair=line.split(separator:":",maxSplits:1)
                 if pair.count==2{h[pair[0].lowercased()]=pair[1].trimmingCharacters(in:.whitespaces)}
             }
-            guard h["host"]==self.ip+":\(port)" else{finished();self.reply(c,Data(),403);return}
+            guard h["host"]==self.ip+":\(secure ? tlsPort:port)" else{finished();self.reply(c,Data(),403);return}
             let reqParts=lines[0].split(separator:" ",maxSplits:2)
             let method=reqParts.first.map(String.init) ?? ""
-            let rawPath=reqParts.count>=2 ? String(reqParts[1].split(separator:"?",maxSplits:1).first ?? "") : ""
-            if method=="GET" && (rawPath=="/mic.png" || rawPath=="/favicon.ico") {
+            let target=reqParts.count>=2 ? reqParts[1].split(separator:"?",maxSplits:1,omittingEmptySubsequences:false).map(String.init):[""]
+            let rawPath=target[0],query=target.count>1 ? target[1]:""
+            let originOK=h["origin"]==nil || self.origins.contains(h["origin"]!)
+            if method=="GET" {
                 finished()
-                if let file = Bundle.main.url(forResource:"mic",withExtension:"png"),
-                   let png = try? Data(contentsOf:file) {
-                    self.reply(c,png,200,"image/png")
-                } else {self.reply(c,Data(),404)}
+                if !self.serveFile(c,rawPath,query,secure:secure) {self.reply(c,Data(),404)}
                 return
             }
-            if method=="GET" && (rawPath=="/" || rawPath=="/index.html"){finished();self.reply(c,page,200,"text/html");return}
             if method=="POST" && rawPath=="/pair" {
                 // No pairing key yet, so only the Host/Origin checks and the attempt limit apply.
-                guard (h["origin"]==nil || h["origin"]==String(self.url.dropLast())),
-                      let size=Int(h["content-length"] ?? ""),size>0,size<2000 else{finished();self.reply(c,Data(),403);return}
+                guard originOK,let size=Int(h["content-length"] ?? ""),size>0,size<2000 else{finished();self.reply(c,Data(),403);return}
                 let body=data[marker.upperBound...]
-                if body.count<size{self.read(c,data,t0,finished);return}
+                if body.count<size{self.read(c,data,t0,secure,finished);return}
                 finished()
                 let m=((try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any]) ?? [:]
                 var who="\(c.endpoint)"
                 if case let .hostPort(host,_)=c.endpoint {who="\(host)"}
                 self.reply(c,json(self.pairAttempt(m,from:who)));return
             }
-            guard method=="POST",rawPath=="/api",h["x-pair"]==self.key,
-                  (h["origin"]==nil || h["origin"]==String(self.url.dropLast())),
+            guard method=="POST",rawPath=="/api",h["x-pair"]==self.key,originOK,
                   let size=Int(h["content-length"] ?? ""),size>0,size<250000 else{finished();self.reply(c,Data(),403);return}
             let body=data[marker.upperBound...]
-            if body.count<size{self.read(c,data,t0,finished);return}
+            if body.count<size{self.read(c,data,t0,secure,finished);return}
             finished()
-            guard let args=(try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any] else{self.reply(c,Data(),400);return}
+            guard var args=(try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any] else{self.reply(c,Data(),400);return}
+            args["_secure"]=secure
             self.handle(args){out in self.reply(c,json(out))}
         }
     }
@@ -892,7 +989,9 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             let st=state()
             reply(["code":st["hint"] ?? "","ready":st["ready"] ?? false,"target":st["front"] ?? "","st":st])
         case "hello":
-            vlog("hello ua=\(quoted(m["ua"] as? String ?? "",120)) page=\(m["page"] as? String ?? "-") reconnects=\(m["reconnects"] ?? "-")")
+            // `caps` is what the phone's browser reports: secure context, wake lock, service worker, display mode.
+            let caps=(m["caps"] as? [String:Any]).map{String(String(decoding:json($0),as:UTF8.self).prefix(200))} ?? "-"
+            vlog("hello ua=\(quoted(m["ua"] as? String ?? "",120)) page=\(m["page"] as? String ?? "-") reconnects=\(m["reconnects"] ?? "-") https=\(m["_secure"] ?? "-") caps=\(caps)")
             reply(["ok":true,"st":state(),"hist":ended])
         case "ping":
             var out:[String:Any]=["pong":m["t"] ?? 0,"rev":rev]
@@ -902,6 +1001,17 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             if let v=m["restoreClipboard"] as? Bool {
                 defaults.set(!v,forKey:"noClipboardRestore");rev+=1
                 vlog("setting restoreClipboard=\(v)")
+                broadcast()
+            }
+            if let list=m["phrases"] as? [Any] {
+                // Trimmed, no empties or duplicates, at most 12 of 200 characters each.
+                var clean=[String]()
+                for case let p as String in list {
+                    let text=String(normalizeNewlines(p).trimmingCharacters(in:.whitespacesAndNewlines).prefix(200))
+                    if !text.isEmpty,!clean.contains(text),clean.count<12 {clean.append(text)}
+                }
+                phrases=clean;defaults.set(clean,forKey:phrasesName);rev+=1
+                vlog("setting phrases count=\(clean.count)")
                 broadcast()
             }
             reply(["ok":true,"st":state()])
