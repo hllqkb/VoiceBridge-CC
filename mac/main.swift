@@ -2,9 +2,32 @@ import AppKit
 import Network
 import CoreImage
 
-let port = 48627
+// ---- Launch options -----------------------------------------------------------
+// --quiet                 do not open the pairing window at launch
+// --port N                HTTP port (WebSocket uses N+1); default 48627
+// --dryrun                never touch the clipboard or post key events; log the exact
+//                         sequences instead and simulate the frontmost app (for tests)
+// --log PATH              log file (default ~/Library/Logs/VoiceBridge.log)
+// --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark)
+let launchArgs = CommandLine.arguments
+func argValue(_ name:String)->String? {
+    guard let i=launchArgs.firstIndex(of:name), i+1<launchArgs.count else{return nil}
+    return launchArgs[i+1]
+}
+let dryRun = launchArgs.contains("--dryrun")
+let port = Int(argValue("--port") ?? "") ?? 48627
+let wsPort = port+1
 let defaults = UserDefaults.standard
-let page = try! Data(contentsOf: Bundle.main.url(forResource:"index",withExtension:"html")!)
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+let pageSource = try! Data(contentsOf: Bundle.main.url(forResource:"index",withExtension:"html")!)
+/// Short content hash of the phone page; an open page reloads itself when the
+/// app is updated and this no longer matches the tag it was served with.
+let pageTag: String = {
+    var h:UInt32=2166136261
+    for b in pageSource {h=(h^UInt32(b)) &* 16777619}
+    return String(format:"%08x",h)
+}()
+let page = Data(String(decoding:pageSource,as:UTF8.self).replacingOccurrences(of:"__PAGE_TAG__",with:pageTag).replacingOccurrences(of:"__APP_VERSION__",with:appVersion).utf8)
 let strings: [String:String] = {
     guard let url = Bundle.main.url(forResource:"desktop",withExtension:"json"),
           let data = try? Data(contentsOf:url),
@@ -46,112 +69,388 @@ func address() -> String {
     }
     return fallback
 }
-let logURL=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VoiceBridge.log")
+
+// ---- Logging ------------------------------------------------------------------
+let logURL: URL = {
+    if let p=argValue("--log") {return URL(fileURLWithPath:p)}
+    let dir=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
+    return dir.appendingPathComponent(dryRun ? "VoiceBridge-dryrun.log":"VoiceBridge.log")
+}()
+let logLock=NSLock()
+let logStamp: DateFormatter = {let f=DateFormatter();f.dateFormat="MM-dd HH:mm:ss.SSS";return f}()
 func vlog(_ line:String){
-    let f=DateFormatter();f.dateFormat="HH:mm:ss.SSS"
-    let data=Data((f.string(from:Date())+" "+line+"\n").utf8)
+    logLock.lock();defer{logLock.unlock()}
+    let data=Data((logStamp.string(from:Date())+" "+line+"\n").utf8)
     if let h=try? FileHandle(forWritingTo:logURL){h.seekToEndOfFile();h.write(data);try? h.close()}
     else{try? data.write(to:logURL)}
 }
-func json(_ obj:[String:Any])->Data {try! JSONSerialization.data(withJSONObject:obj)}
-/// API response with a machine-readable `code`/`arg`/`key` so the phone page can
-/// show the message in its own language; `message` is a Chinese fallback.
-func resp(_ code:String,_ zh:String,_ arg:String="",_ extra:[String:Any]=[:])->Data {
-    var m:[String:Any]=["code":code,"message":zh,"arg":arg,"key":"⌘V"]
-    for (k,v) in extra {m[k]=v}
-    return json(m)
+func rotateLogIfLarge(){
+    guard let size=(try? FileManager.default.attributesOfItem(atPath:logURL.path))?[.size] as? Int, size>8_000_000 else{return}
+    let old=logURL.appendingPathExtension("1")
+    try? FileManager.default.removeItem(at:old)
+    try? FileManager.default.moveItem(at:logURL,to:old)
 }
-func press(_ code:CGKeyCode, _ flags:CGEventFlags) {
+func json(_ obj:[String:Any])->Data {(try? JSONSerialization.data(withJSONObject:obj)) ?? Data("{}".utf8)}
+func nowMs()->Double {(Date().timeIntervalSince1970*1000).rounded()}
+/// One-line, length-capped rendering of text for the log.
+func quoted(_ s:String,_ limit:Int=80)->String {
+    let flat=s.replacingOccurrences(of:"\n",with:"\\n")
+    return "\""+(flat.count>limit ? String(flat.prefix(limit))+"...(\(s.count) chars)":flat)+"\""
+}
+
+// ---- Key injection ------------------------------------------------------------
+let keyLeft:CGKeyCode=123, keyRight:CGKeyCode=124, keyBackspace:CGKeyCode=51, keyReturn:CGKeyCode=36, keyV:CGKeyCode=9
+let arrowFlags:CGEventFlags=[.maskNumericPad,.maskSecondaryFn]
+/// Gap after each key press while replaying an edit; `defaults write ... keyGapUs 6000` slows it down for apps that drop keys.
+let keyGapUs:UInt32 = {let v=defaults.integer(forKey:"keyGapUs");return v>0 ? UInt32(v):2500}()
+func press(_ code:CGKeyCode,_ flags:CGEventFlags,hold:UInt32=12000,gap:UInt32=0) {
     let src=CGEventSource(stateID:.privateState)
     for down in [true,false] {
         if let event=CGEvent(keyboardEventSource:src,virtualKey:code,keyDown:down) {
             event.flags=flags
             event.post(tap:.cghidEventTap)
         }
-        if down {usleep(12000)}
+        if down {usleep(hold)}
+    }
+    if gap>0 {usleep(gap)}
+}
+enum Step {
+    case keys(CGKeyCode,Int,String)
+    case paste(String)
+    var text:String {
+        switch self {
+        case let .keys(_,n,name):return "\(name) x\(n)"
+        case let .paste(s):return "paste \(quoted(s))"
+        }
     }
 }
+func steps(for plan:EditPlan)->[Step] {
+    var out=[Step]()
+    if plan.isNoop {return out}
+    if plan.suffix>0 {out.append(.keys(keyLeft,plan.suffix,"left"))}
+    if plan.delete>0 {out.append(.keys(keyBackspace,plan.delete,"backspace"))}
+    if !plan.insert.isEmpty {out.append(.paste(plan.insert))}
+    if plan.suffix>0 {out.append(.keys(keyRight,plan.suffix,"right"))}
+    return out
+}
+
+/// Puts text on the clipboard for a paste and gives the user's previous clipboard
+/// back shortly after. Main thread only.
+final class ClipboardKeeper {
+    private var saved:[[(NSPasteboard.PasteboardType,Data)]]?
+    private var ourCount = -1
+    private var generation = 0
+    private let restoreEnabled = !defaults.bool(forKey:"noClipboardRestore")
+    /// `transient`: this text is only on the clipboard for an automatic paste.
+    func put(_ text:String,transient:Bool)->Bool {
+        let pb=NSPasteboard.general
+        if pb.changeCount != ourCount {saved = transient ? snapshot(pb):nil}
+        if !transient {saved=nil}
+        pb.clearContents()
+        guard pb.setString(text,forType:.string) else{return false}
+        // Convention (nspasteboard.org) so clipboard managers skip short-lived content.
+        if transient {pb.setData(Data(),forType:NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))}
+        ourCount = transient ? pb.changeCount : -1
+        generation += 1
+        return true
+    }
+    private func snapshot(_ pb:NSPasteboard)->[[(NSPasteboard.PasteboardType,Data)]]? {
+        var total=0
+        var items=[[(NSPasteboard.PasteboardType,Data)]]()
+        for item in pb.pasteboardItems ?? [] {
+            var entry=[(NSPasteboard.PasteboardType,Data)]()
+            for type in item.types {
+                guard let d=item.data(forType:type) else{continue}
+                total += d.count
+                if total>20_000_000 {return nil}
+                entry.append((type,d))
+            }
+            items.append(entry)
+        }
+        return items
+    }
+    /// Restores the saved clipboard unless a newer paste or the user changed it meanwhile.
+    func scheduleRestore(after delay:Double=1.2){
+        guard restoreEnabled else{return}
+        let g=generation
+        DispatchQueue.main.asyncAfter(deadline:.now()+delay){
+            let pb=NSPasteboard.general
+            guard g==self.generation,let saved=self.saved,pb.changeCount==self.ourCount else{return}
+            pb.clearContents()
+            let items:[NSPasteboardItem]=saved.map{entry in
+                let item=NSPasteboardItem()
+                for (type,data) in entry {item.setData(data,forType:type)}
+                return item
+            }
+            if !items.isEmpty {pb.writeObjects(items)}
+            self.saved=nil;self.ourCount = -1
+        }
+    }
+}
+
+// ---- Model --------------------------------------------------------------------
+struct Front {var pid:pid_t;var name:String;var bid:String;var win:Int=0}
+/// Everything pasted into one target since it got focus. The Mac caret is assumed
+/// to sit right after `text`, which is what makes remote edits possible.
+struct Session {
+    var sid:String
+    var pid:pid_t
+    var app:String
+    var text:String
+    var v:Int
+    var t:Double
+    var last:Date
+    var axWindow:AXUIElement?
+    var fakeWindow:Int
+}
+final class Client {
+    let conn:NWConnection
+    let n:Int
+    let opened=Date()
+    var authed=false
+    var lastSeen=Date()
+    var messages=0
+    var gone=false
+    init(_ c:NWConnection,_ n:Int){conn=c;self.n=n}
+}
+typealias Reply=([String:Any])->Void
+
 class Receiver:NSObject,NSApplicationDelegate {
-    var tray:NSStatusItem!
+    var tray:NSStatusItem?
     var window:NSWindow!
     var listener:NWListener?
+    var wsListener:NWListener?
     var ip=""
     var key=defaults.string(forKey:"pair") ?? UUID().uuidString
-    var token="", recipient:pid_t=0, deadline=Date.distantPast
-    var recent=[String:Data]()
-    var lastWrite=Date.distantPast
-    var lastTrusted=AXIsProcessTrusted()
+    var lastTrusted=false
     let blocked:Set<String>=["com.apple.finder","io.github.diegoyleowu.VoiceBridge","com.apple.systempreferences","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
-    var url:String {"http://"+ip+":48627/"}
-    func applicationDidFinishLaunching(_ notice:Notification){
-        defaults.set(key,forKey:"pair")
-        tray=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        tray.button?.image=NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"VoiceBridge")
-        tray.button?.toolTip="VoiceBridge"
-        let menu=NSMenu()
-        for (name,action) in [
-            (t("menu_pair","Pair phone"),#selector(show)),
-            (t("menu_ax","Enable Accessibility"),#selector(permission)),
-            (t("menu_reset","Reset pairing"),#selector(reset)),
-            (t("menu_quit","Quit VoiceBridge"),#selector(quit))
-        ] {
-            menu.addItem(withTitle:name,action:action,keyEquivalent:"").target=self
+    var url:String {"http://"+ip+":\(port)/"}
+    // Session state (main thread).
+    let boot=String(UUID().uuidString.prefix(8)).lowercased()
+    var rev=1
+    var counter=0
+    var cur:Session?
+    var ended=[[String:Any]]()
+    var recent=[String:[String:Any]]()
+    var recentOrder=[String]()
+    var inflight=[String:[Reply]]()
+    var clients=[ObjectIdentifier:Client]()
+    var clientSeq=0
+    var lastHTTP=[String:Date]()
+    let clipboard=ClipboardKeeper()
+    let injectQ=DispatchQueue(label:"voicebridge.inject")
+    // Dry-run stand-ins for the frontmost app, the Accessibility grant and the Mac text field.
+    var fakeFront=Front(pid:4242,name:"DryRunApp",bid:"test.dryrun.app",win:1)
+    var fakeTrusted=true
+    var dryField=""
+
+    // ---- Environment ----
+    func front()->Front? {
+        if dryRun {return fakeFront}
+        guard let a=NSWorkspace.shared.frontmostApplication else{return nil}
+        return Front(pid:a.processIdentifier,name:a.localizedName ?? "",bid:a.bundleIdentifier ?? "")
+    }
+    func trusted()->Bool {dryRun ? fakeTrusted : AXIsProcessTrusted()}
+    func isReady(_ f:Front?,_ trusted:Bool)->Bool {
+        guard let f,trusted else{return false}
+        return !blocked.contains(f.bid) && f.name != "VoiceBridge" && f.name != "访达" && f.name != "Finder"
+    }
+    func focusedWindow(_ pid:pid_t)->AXUIElement? {
+        if dryRun {return nil}
+        let app=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.25)
+        var value:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app,kAXFocusedWindowAttribute as CFString,&value) == .success,
+              let value,CFGetTypeID(value)==AXUIElementGetTypeID() else{return nil}
+        return (value as! AXUIElement)
+    }
+    /// Why the current session can no longer be edited, or nil if it still can.
+    func staleReason(_ s:Session,_ f:Front?)->String? {
+        guard let f,f.pid==s.pid else{return "switched"}
+        if Date().timeIntervalSince(s.last)>600 {return "idle"}
+        if dryRun {return f.win==s.fakeWindow ? nil:"window"}
+        // Only when both lookups succeed: some apps do not expose a focused window.
+        if let was=s.axWindow,let now=focusedWindow(s.pid),!CFEqual(was,now) {return "window"}
+        return nil
+    }
+    func closeSession(_ reason:String){
+        guard let s=cur else{return}
+        cur=nil;rev+=1
+        if !s.text.isEmpty {
+            ended.append(["sid":s.sid,"app":s.app,"text":s.text,"reason":reason,"t":s.t,"end":nowMs()])
+            if ended.count>30 {ended.removeFirst(ended.count-30)}
         }
-        tray.menu=menu
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:486),styleMask:[.titled,.closable],backing:.buffered,defer:false)
-        window.title="VoiceBridge";window.isReleasedWhenClosed=false;window.center()
+        vlog("session \(s.sid) closed reason=\(reason) app=\(s.app) chars=\(s.text.count) v=\(s.v)")
+    }
+    func state()->[String:Any] {
+        let f=front(),tr=trusted(),ready=isReady(f,tr)
+        var s:[String:Any]=["boot":boot,"rev":rev,"front":f?.name ?? "","ready":ready,
+            "hint": !tr ? "no_ax":(ready ? "will_paste":"no_autopaste"),"page":pageTag,"ver":appVersion]
+        if let c=cur {s["sess"]=["sid":c.sid,"app":c.app,"text":c.text,"v":c.v,"t":c.t] as [String:Any]}
+        return s
+    }
+    func broadcast(){
+        let msg=json(["ev":"st","st":state(),"hist":Array(ended.suffix(3))])
+        for c in clients.values where c.authed {wsSend(c,msg)}
+    }
+    /// Re-checks the session against the frontmost app/window; pushes state on change.
+    @objc func environmentChanged(){
+        let before=rev
+        if let s=cur,let reason=staleReason(s,front()) {closeSession(reason)}
+        let tr=trusted()
+        if tr != lastTrusted {
+            lastTrusted=tr;rev+=1
+            if window != nil,window.isVisible {show()}
+        }
+        if rev==before {rev+=1}
+        broadcast()
+    }
+
+    // ---- App lifecycle ----
+    func applicationDidFinishLaunching(_ notice:Notification){
+        rotateLogIfLarge()
+        defaults.set(key,forKey:"pair")
+        lastTrusted=trusted()
+        vlog("launch version=\(appVersion) port=\(port) ws=\(wsPort) dryrun=\(dryRun) trusted=\(lastTrusted) boot=\(boot) page=\(pageTag)")
+        if !dryRun {
+            let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+            item.button?.image=NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"VoiceBridge")
+            item.button?.toolTip="VoiceBridge"
+            let menu=NSMenu()
+            for (name,action) in [
+                (t("menu_pair","Pair phone"),#selector(show)),
+                (t("menu_ax","Enable Accessibility"),#selector(permission)),
+                (t("menu_reset","Reset pairing"),#selector(reset)),
+                (t("menu_quit","Quit VoiceBridge"),#selector(quit))
+            ] {
+                menu.addItem(withTitle:name,action:action,keyEquivalent:"").target=self
+            }
+            item.menu=menu
+            tray=item
+        }
+        if launchArgs.contains("--dark") {NSApp.appearance=NSAppearance(named:.darkAqua)}
+        window=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:620),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+        window.title="VoiceBridge";window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true
+        window.isReleasedWhenClosed=false;window.center()
         connect()
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(environmentChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in
             guard let self else{return}
-            let trusted=AXIsProcessTrusted()
-            if address() != self.ip || self.listener==nil {self.connect()}
-            else if trusted != self.lastTrusted {
-                self.lastTrusted=trusted
-                if self.window.isVisible {self.show()}
-            }
+            if address() != self.ip || self.listener==nil || self.wsListener==nil {self.connect()}
+            // Cheap periodic re-check: Accessibility grant, focused window, idle session.
+            if self.trusted() != self.lastTrusted || (self.cur != nil && self.staleReason(self.cur!,self.front()) != nil) {self.environmentChanged()}
+            for c in self.clients.values where Date().timeIntervalSince(c.lastSeen)>45 {self.drop(c,"silent for 45s")}
         }
-        if !CommandLine.arguments.contains("--quiet"){show()}
+        if let path=argValue("--render-window") {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.0){
+                self.buildWindowContent()
+                guard let v=self.window.contentView,let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{exit(1)}
+                v.cacheDisplay(in:v.bounds,to:rep)
+                try? rep.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path))
+                exit(0)
+            }
+        } else if !launchArgs.contains("--quiet") && !dryRun {show()}
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {show();return true}
     @objc func quit(){NSApp.terminate(nil)}
     @objc func reset(){
-        key=UUID().uuidString;defaults.set(key,forKey:"pair");token="";recent.removeAll();show()
+        key=UUID().uuidString;defaults.set(key,forKey:"pair")
+        for c in clients.values {drop(c,"pairing reset")}
+        show()
     }
     @objc func permission(){
         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         let opts=["AXTrustedCheckOptionPrompt":true] as CFDictionary
         _=AXIsProcessTrustedWithOptions(opts)
     }
-    @objc func show(){
-        let view=NSView(frame:NSRect(x:0,y:0,width:420,height:486))
-        window.contentView=view
-        func label(_ text:String,_ y:Int,_ size:CGFloat,_ h:Int=34){
-            let f=NSTextField(wrappingLabelWithString:text);f.alignment = .center
-            f.font = .systemFont(ofSize:size,weight:size>17 ? .semibold:.regular)
-            f.maximumNumberOfLines=2
-            f.frame=NSRect(x:16,y:y,width:388,height:h);view.addSubview(f)
+
+    // ---- Pairing window ----
+    func buildWindowContent(){
+        let dark=NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        func rgb(_ light:UInt32,_ darkValue:UInt32)->NSColor {
+            let v=dark ? darkValue:light
+            return NSColor(srgbRed:CGFloat((v>>16)&255)/255,green:CGFloat((v>>8)&255)/255,blue:CGFloat(v&255)/255,alpha:1)
         }
-        label(t("win_title","Scan with your phone"),434,20,30)
-        label(t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),394,13,36)
-        if !ip.isEmpty,listener?.state == .ready {
+        let bg=rgb(0xFAF9F5,0x262624),ink=rgb(0x1F1E1D,0xF5F4EE),muted=rgb(0x73726C,0xA6A39A)
+        let accent=rgb(0xC96442,0xD97757),line=rgb(0xE8E6DC,0x3F3E3A),okGreen=rgb(0x5F8B5A,0x8DB588)
+        let W:CGFloat=420,H:CGFloat=620
+        let view=NSView(frame:NSRect(x:0,y:0,width:W,height:H))
+        view.wantsLayer=true;view.layer?.backgroundColor=bg.cgColor
+        window.backgroundColor=bg
+        window.contentView=view
+        func serif(_ size:CGFloat,_ weight:NSFont.Weight)->NSFont {
+            let base=NSFont.systemFont(ofSize:size,weight:weight)
+            if let d=base.fontDescriptor.withDesign(.serif),let f=NSFont(descriptor:d,size:size) {return f}
+            return base
+        }
+        @discardableResult func label(_ text:String,_ y:CGFloat,_ font:NSFont,_ color:NSColor,_ h:CGFloat=34,inset:CGFloat=36)->NSTextField {
+            let f=NSTextField(wrappingLabelWithString:text);f.alignment = .center
+            f.font=font;f.textColor=color;f.maximumNumberOfLines=2
+            f.frame=NSRect(x:inset,y:y,width:W-inset*2,height:h);view.addSubview(f)
+            return f
+        }
+        label("VoiceBridge",H-74,serif(15,.medium),accent,22)
+        label(t("win_title","Scan with your phone"),H-112,serif(24,.semibold),ink,34)
+        label(t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),H-156,.systemFont(ofSize:13),muted,36)
+        let cardSize:CGFloat=252
+        let card=NSView(frame:NSRect(x:(W-cardSize)/2,y:H-156-16-cardSize,width:cardSize,height:cardSize))
+        card.wantsLayer=true
+        card.layer?.backgroundColor=NSColor.white.cgColor
+        card.layer?.cornerRadius=22
+        card.layer?.borderWidth=1;card.layer?.borderColor=line.cgColor
+        card.shadow={let s=NSShadow();s.shadowColor=NSColor.black.withAlphaComponent(dark ? 0.35:0.08);s.shadowBlurRadius=18;s.shadowOffset=NSSize(width:0,height:-6);return s}()
+        view.addSubview(card)
+        let serving = !ip.isEmpty && listener?.state == .ready
+        if serving {
             let f=CIFilter(name:"CIQRCodeGenerator")!
-            f.setValue(Data((url+"#"+key).utf8),forKey:"inputMessage")
+            // Rendered previews must not carry the real pairing key.
+            let secret=argValue("--render-window") == nil ? key:"preview"
+            f.setValue(Data((url+"#"+secret).utf8),forKey:"inputMessage")
             f.setValue("M",forKey:"inputCorrectionLevel")
-            let ci=f.outputImage!.transformed(by:CGAffineTransform(scaleX:6,y:6))
-            let qr=NSImageView(frame:NSRect(x:80,y:134,width:260,height:260))
-            qr.wantsLayer=true;qr.layer?.backgroundColor=NSColor.white.cgColor
+            let raw=f.outputImage!
+            let scale=floor((cardSize-40)/raw.extent.width)
+            let ci=raw.transformed(by:CGAffineTransform(scaleX:scale,y:scale))
+            let side=ci.extent.width
+            let qr=NSImageView(frame:NSRect(x:(cardSize-side)/2,y:(cardSize-side)/2,width:side,height:side))
             qr.image=NSImage(cgImage:CIContext().createCGImage(ci,from:ci.extent)!,size:ci.extent.size)
-            qr.imageScaling = .scaleNone;view.addSubview(qr)
-            label(t("ready","Ready · {ip}").replacingOccurrences(of:"{ip}",with:ip),104,13,24)
-        }else{label(ip.isEmpty ? t("no_lan","Connect to Wi-Fi first"):t("starting","Starting, please wait…"),240,15,36)}
-        label(t("win_tip","Click the target input box on the computer first, then use the mic on your phone keyboard"),68,13,36)
-        let trusted=AXIsProcessTrusted(); lastTrusted=trusted
-        let b=NSButton(title:trusted ? t("btn_ax_on","Auto-paste enabled"):t("btn_ax_off","Enable auto-paste · Accessibility"),target:self,action:#selector(permission))
-        b.frame=NSRect(x:55,y:24,width:310,height:36);view.addSubview(b)
+            qr.imageScaling = .scaleNone;card.addSubview(qr)
+        } else {
+            let f=NSTextField(wrappingLabelWithString:ip.isEmpty ? t("no_lan","Connect to Wi-Fi first"):t("starting","Starting, please wait…"))
+            f.alignment = .center;f.font = .systemFont(ofSize:14);f.textColor=NSColor(srgbRed:0.45,green:0.45,blue:0.42,alpha:1)
+            f.frame=NSRect(x:20,y:cardSize/2-22,width:cardSize-40,height:44);card.addSubview(f)
+        }
+        let statusY=card.frame.minY-40
+        let status=label(serving ? t("ready","Ready · {ip}").replacingOccurrences(of:"{ip}",with:ip):" ",statusY,.monospacedDigitSystemFont(ofSize:12,weight:.medium),serving ? okGreen:muted,20)
+        _=status
+        label(t("win_tip","Click the target input box on the computer first, then use the mic on your phone keyboard"),statusY-46,.systemFont(ofSize:13),muted,36)
+        let isTrusted=trusted(); lastTrusted=isTrusted
+        let b=NSButton(title:"",target:self,action:#selector(permission))
+        b.isBordered=false;b.wantsLayer=true
+        b.frame=NSRect(x:56,y:44,width:W-112,height:44)
+        b.layer?.cornerRadius=14
+        let title=isTrusted ? t("btn_ax_on","Auto-paste enabled"):t("btn_ax_off","Enable auto-paste · Accessibility")
+        if isTrusted {
+            b.layer?.backgroundColor=NSColor.clear.cgColor
+            b.layer?.borderWidth=1;b.layer?.borderColor=line.cgColor
+        } else {
+            b.layer?.backgroundColor=accent.cgColor
+        }
+        let para=NSMutableParagraphStyle();para.alignment = .center
+        b.attributedTitle=NSAttributedString(string:title,attributes:[.foregroundColor:isTrusted ? muted:NSColor.white,.font:NSFont.systemFont(ofSize:14,weight:.medium),.paragraphStyle:para])
+        view.addSubview(b)
+        label("v"+appVersion,16,.systemFont(ofSize:10),muted.withAlphaComponent(0.7),14)
+    }
+    @objc func show(){
+        buildWindowContent()
         window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
     }
+
+    // ---- Listeners ----
     func connect(){
-        listener?.cancel();listener=nil;ip=address()
+        listener?.cancel();listener=nil
+        wsListener?.cancel();wsListener=nil
+        for c in clients.values {drop(c,"listener restart")}
+        ip=address()
         vlog("connect ip=\(ip)")
         guard !ip.isEmpty else{return}
         let config=NWParameters.tcp
@@ -169,91 +468,325 @@ class Receiver:NSObject,NSApplicationDelegate {
         }
         service.newConnectionHandler={c in
             c.start(queue:.main)
-            DispatchQueue.main.asyncAfter(deadline:.now()+15){c.cancel()}
-            self.read(c,Data(),Date())
+            let t0=Date()
+            var finished=false
+            // A page that polls over HTTP does so about once a second while visible, so
+            // a hole of a few seconds between arrivals means requests went missing on the way.
+            if case let .hostPort(host,_)=c.endpoint {
+                let who="\(host)"
+                if let prev=self.lastHTTP[who] {
+                    let gap=t0.timeIntervalSince(prev)
+                    if gap>2.5,gap<30 {vlog("http gap from \(who): \(Int(gap*1000)) ms since previous connection")}
+                }
+                self.lastHTTP[who]=t0
+            }
+            // A connection that never delivers a full request is evidence for
+            // network trouble between phone and Mac, so it is worth a log line.
+            DispatchQueue.main.asyncAfter(deadline:.now()+15){
+                if !finished {vlog("http conn from \(c.endpoint) closed after 15s without a complete request")}
+                c.cancel()
+            }
+            self.read(c,Data(),t0){finished=true}
+        }
+        service.start(queue:.main)
+        startWebSocket()
+    }
+    /// Persistent channel for the phone page: one long-lived TCP connection instead
+    /// of a new one per request, so a lost SYN cannot stall an action for seconds.
+    func startWebSocket(){
+        let ws=NWProtocolWebSocket.Options()
+        ws.autoReplyPing=true
+        ws.maximumMessageSize=1<<20
+        let expectedOrigin=String(url.dropLast())
+        ws.setClientRequestHandler(.main){_,headers in
+            for h in headers where h.name.lowercased()=="origin" && h.value != expectedOrigin {
+                vlog("ws rejected origin=\(h.value)")
+                return NWProtocolWebSocket.Response(status:.reject,subprotocol:nil)
+            }
+            return NWProtocolWebSocket.Response(status:.accept,subprotocol:nil)
+        }
+        let tcp=NWProtocolTCP.Options()
+        tcp.noDelay=true
+        tcp.enableKeepalive=true;tcp.keepaliveIdle=15;tcp.keepaliveInterval=5;tcp.keepaliveCount=3
+        let config=NWParameters(tls:nil,tcp:tcp)
+        config.allowLocalEndpointReuse=true
+        config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(ip),port:NWEndpoint.Port(rawValue:UInt16(wsPort))!)
+        config.defaultProtocolStack.applicationProtocols.insert(ws,at:0)
+        guard let service=try? NWListener(using:config) else{vlog("ws listener could not be created");return}
+        wsListener=service
+        service.stateUpdateHandler={ [weak self,weak service] state in
+            vlog("ws listener \(state)")
+            guard let self, self.wsListener === service else{return}
+            if case .failed=state{self.wsListener=nil}
+        }
+        service.newConnectionHandler={ [weak self] c in
+            guard let self else{return}
+            self.clientSeq+=1
+            let cl=Client(c,self.clientSeq)
+            self.clients[ObjectIdentifier(cl)]=cl
+            c.stateUpdateHandler={ [weak self,weak cl] state in
+                guard let self,let cl else{return}
+                switch state {
+                case .ready:vlog("ws#\(cl.n) open from \(c.endpoint) clients=\(self.clients.count)")
+                case let .failed(e):self.drop(cl,"failed \(e)")
+                case .cancelled:self.drop(cl,"cancelled")
+                default:break
+                }
+            }
+            c.start(queue:.main)
+            self.wsRead(cl)
         }
         service.start(queue:.main)
     }
+    func drop(_ cl:Client,_ why:String){
+        guard !cl.gone else{return}
+        cl.gone=true
+        clients.removeValue(forKey:ObjectIdentifier(cl))
+        vlog("ws#\(cl.n) closed: \(why) lifetime_s=\(Int(Date().timeIntervalSince(cl.opened))) msgs=\(cl.messages) idle_ms=\(Int(Date().timeIntervalSince(cl.lastSeen)*1000)) authed=\(cl.authed)")
+        cl.conn.cancel()
+    }
+    func wsSend(_ cl:Client,_ data:Data){
+        guard !cl.gone else{return}
+        let meta=NWProtocolWebSocket.Metadata(opcode:.text)
+        let ctx=NWConnection.ContentContext(identifier:"text",metadata:[meta])
+        cl.conn.send(content:data,contentContext:ctx,isComplete:true,completion:.contentProcessed{ [weak self,weak cl] error in
+            if let error,let cl {self?.drop(cl,"send \(error)")}
+        })
+    }
+    func wsRead(_ cl:Client){
+        cl.conn.receiveMessage{ [weak self] data,context,_,error in
+            guard let self,!cl.gone else{return}
+            if let error {self.drop(cl,"receive \(error)");return}
+            guard let meta=context?.protocolMetadata(definition:NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata else{
+                self.drop(cl,"stream ended");return
+            }
+            switch meta.opcode {
+            case .close:self.drop(cl,"peer close code=\(meta.closeCode)");return
+            case .text,.binary:
+                // The page sends a heartbeat every 2s while visible.
+                let gap=Date().timeIntervalSince(cl.lastSeen)
+                if cl.authed,gap>4.5,gap<40 {vlog("ws#\(cl.n) gap: \(Int(gap*1000)) ms without a message")}
+                cl.lastSeen=Date();cl.messages+=1
+                if let data,let m=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {self.wsMessage(cl,m)}
+            default:break
+            }
+            self.wsRead(cl)
+        }
+    }
+    func wsMessage(_ cl:Client,_ m:[String:Any]){
+        let action=m["a"] as? String ?? ""
+        let seq=m["n"]
+        if !cl.authed {
+            guard action=="hello",(m["key"] as? String)==key else{
+                wsSend(cl,json(["re":seq ?? NSNull(),"code":"rescan"]))
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.2){ [weak self] in self?.drop(cl,"bad pairing key")}
+                return
+            }
+            cl.authed=true
+        }
+        handle(m){ [weak self,weak cl] out in
+            guard let self,let cl else{return}
+            var out=out
+            if let seq {out["re"]=seq}
+            self.wsSend(cl,json(out))
+        }
+    }
+
+    // ---- HTTP: serves the page, and /api as a fallback transport ----
     func reply(_ c:NWConnection,_ data:Data,_ code:Int=200,_ type:String="application/json"){
         let header="HTTP/1.1 \(code) \(code==200 ? "OK":"Denied")\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         c.send(content:Data(header.utf8)+data,completion:.contentProcessed{_ in c.cancel()})
     }
-    func read(_ c:NWConnection,_ prior:Data,_ t0:Date){
+    func read(_ c:NWConnection,_ prior:Data,_ t0:Date,_ finished:@escaping()->Void){
         c.receive(minimumIncompleteLength:1,maximumLength:65536){ chunk,_,done,error in
-            guard let chunk,error==nil,prior.count+chunk.count<=65536 else{c.cancel();return}
+            guard let chunk,error==nil,prior.count+chunk.count<=262144 else{finished();c.cancel();return}
             let data=prior+chunk
-            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0);return}
+            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0,finished);return}
             let lines=String(decoding:data[..<marker.lowerBound],as:UTF8.self).components(separatedBy:"\r\n")
             var h=[String:String]()
             for line in lines.dropFirst(){
                 let pair=line.split(separator:":",maxSplits:1)
                 if pair.count==2{h[pair[0].lowercased()]=pair[1].trimmingCharacters(in:.whitespaces)}
             }
-            guard h["host"]==self.ip+":48627" else{self.reply(c,Data(),403);return}
+            guard h["host"]==self.ip+":\(port)" else{finished();self.reply(c,Data(),403);return}
             let reqParts=lines[0].split(separator:" ",maxSplits:2)
             let method=reqParts.first.map(String.init) ?? ""
             let rawPath=reqParts.count>=2 ? String(reqParts[1].split(separator:"?",maxSplits:1).first ?? "") : ""
             if method=="GET" && (rawPath=="/mic.png" || rawPath=="/favicon.ico") {
+                finished()
                 if let file = Bundle.main.url(forResource:"mic",withExtension:"png"),
                    let png = try? Data(contentsOf:file) {
                     self.reply(c,png,200,"image/png")
                 } else {self.reply(c,Data(),404)}
                 return
             }
-            if method=="GET" && (rawPath=="/" || rawPath=="/index.html"){self.reply(c,page,200,"text/html");return}
+            if method=="GET" && (rawPath=="/" || rawPath=="/index.html"){finished();self.reply(c,page,200,"text/html");return}
             guard method=="POST",rawPath=="/api",h["x-pair"]==self.key,
                   (h["origin"]==nil || h["origin"]==String(self.url.dropLast())),
-                  let size=Int(h["content-length"] ?? ""),size>0,size<62000 else{self.reply(c,Data(),403);return}
+                  let size=Int(h["content-length"] ?? ""),size>0,size<250000 else{finished();self.reply(c,Data(),403);return}
             let body=data[marker.upperBound...]
-            if body.count<size{self.read(c,data,t0);return}
-            guard let args=try? JSONDecoder().decode([String:String].self,from:Data(body.prefix(size))) else{self.reply(c,Data(),400);return}
-            let t1=Date()
-            let out=self.action(args)
-            if args["action"] != "status" {
-                vlog("\(args["action"] ?? "") auto=\(args["auto"] ?? "-") idle_ms=\(args["idle_ms"] ?? "-") try=\(args["try"] ?? "-") prev_rtt=\(args["prev_rtt"] ?? "-") chars=\(args["text"]?.count ?? 0) recv_ms=\(Int(t1.timeIntervalSince(t0)*1000)) act_ms=\(Int(Date().timeIntervalSince(t1)*1000)) -> \(String(decoding:out,as:UTF8.self).prefix(120))")
-            }
-            self.reply(c,out)
+            if body.count<size{self.read(c,data,t0,finished);return}
+            finished()
+            guard let args=(try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any] else{self.reply(c,Data(),400);return}
+            self.handle(args){out in self.reply(c,json(out))}
         }
     }
-    func action(_ a:[String:String])->Data{
-        let front=NSWorkspace.shared.frontmostApplication
-        let target=front?.localizedName ?? ""
-        let trusted=AXIsProcessTrusted()
-        let bid=front?.bundleIdentifier ?? ""
-        let ready=trusted && front != nil && !blocked.contains(bid) && target != "VoiceBridge" && target != "访达" && target != "Finder"
-        let pid=front?.processIdentifier ?? 0
-        let hint:Data = !trusted ? resp("no_ax","未开辅助功能 · 输入后在 Mac 按 ⌘V","",["ready":ready,"target":target]) : (ready ? resp("will_paste","将粘贴到 "+target+" 当前输入框",target,["ready":ready,"target":target]) : resp("no_autopaste","当前窗口不支持自动粘贴 · 请按 ⌘V","",["ready":ready,"target":target]))
-        if a["action"]=="status"{return hint}
-        guard let id=a["id"],id.count<100 else{return resp("invalid","请求无效")}
-        if let saved=recent[id]{return saved}
-        guard a["target"]==target else{return resp("window_changed","Mac 当前窗口是「\(target)」，已同步，请再点一次",target)}
-        let minGap = a["action"]=="send" ? 0.15 : 0.45
-        guard Date().timeIntervalSince(lastWrite)>minGap else{return resp("too_fast","操作太快，请稍等再试")}
-        var result:Data
-        switch a["action"]{
-        case "paste":
-            guard let text=a["text"],!text.isEmpty,text.utf8.count<=48000 else{return resp("split_text","请分段输入")}
-            let paste=NSPasteboard.general
-            paste.clearContents()
-            guard paste.setString(text,forType:.string) else{return resp("clipboard_busy","剪贴板忙，请重试")}
-            token=""
-            if ready && pid>0 {
-                recipient=pid;token=UUID().uuidString;deadline=Date().addingTimeInterval(90)
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.04){
-                    guard NSWorkspace.shared.frontmostApplication?.processIdentifier==pid else{return}
-                    press(9,.maskCommand)
-                }
+
+    // ---- Actions (shared by WebSocket and HTTP) ----
+    func handle(_ m:[String:Any],_ reply:@escaping Reply){
+        let action=(m["a"] as? String) ?? (m["action"] as? String) ?? ""
+        switch action {
+        case "status":
+            // Plain HTTP health check, e.g. curl; `code` is no_ax when Accessibility is missing.
+            let st=state()
+            reply(["code":st["hint"] ?? "","ready":st["ready"] ?? false,"target":st["front"] ?? "","st":st])
+        case "hello":
+            vlog("hello ua=\(quoted(m["ua"] as? String ?? "",120)) page=\(m["page"] as? String ?? "-") reconnects=\(m["reconnects"] ?? "-")")
+            reply(["ok":true,"st":state(),"hist":ended])
+        case "ping":
+            var out:[String:Any]=["pong":m["t"] ?? 0,"rev":rev]
+            if (m["rev"] as? Int) != rev {out["st"]=state()}
+            reply(out)
+        case "probe":
+            reply(["ok":true])
+        case "diag":
+            for case let e as [String:Any] in (m["events"] as? [Any] ?? []).prefix(200) {
+                vlog("client-diag "+String(String(decoding:json(e),as:UTF8.self).prefix(700)))
             }
-            result=ready ? resp("pasted","已粘贴到 "+target+"，请核对文字",target,["ok":true,"receipt":token]) : resp("copied","已复制到 Mac，请按 ⌘V 粘贴",target,["ok":true,"receipt":token])
-        case "send":
-            guard ready,pid>0,pid==recipient,Date()<deadline,!token.isEmpty,a["receipt"]==token else{return resp("expired","窗口已切换或操作超时，请在 Mac 确认发送")}
-            token="";press(36,[]);result=resp("enter_pressed","已按回车","",["ok":true])
-        default:return resp("bad_action","无效操作")
+            reply(["ok":true])
+        case "debug":
+            // Test hook, dry-run only: move the simulated frontmost app/window.
+            guard dryRun else{reply(["code":"bad_action"]);return}
+            if let p=m["pid"] as? Int {fakeFront.pid=pid_t(p)}
+            if let n=m["name"] as? String {fakeFront.name=n}
+            if let b=m["bid"] as? String {fakeFront.bid=b}
+            if let w=m["win"] as? Int {fakeFront.win=w}
+            if let tr=m["trusted"] as? Bool {fakeTrusted=tr}
+            environmentChanged()
+            reply(["ok":true,"st":state(),"field":dryField])
+        case "paste","edit","enter","new":
+            guard let id=m["id"] as? String,!id.isEmpty,id.count<100 else{reply(["code":"invalid"]);return}
+            if let saved=recent[id] {vlog("\(action) id=\(id) duplicate -> saved reply");reply(saved);return}
+            if inflight[id] != nil {inflight[id]!.append(reply);return}
+            inflight[id]=[reply]
+            perform(action,m){ [weak self] out in
+                guard let self else{return}
+                self.recent[id]=out;self.recentOrder.append(id)
+                if self.recentOrder.count>300 {self.recent.removeValue(forKey:self.recentOrder.removeFirst())}
+                for r in self.inflight.removeValue(forKey:id) ?? [] {r(out)}
+            }
+        default:
+            reply(["code":"bad_action"])
         }
-        lastWrite=Date()
-        if recent.count>80{recent.removeAll()}
-        recent[id]=result
-        return result
+    }
+    func perform(_ action:String,_ m:[String:Any],_ done:@escaping Reply){
+        let t0=Date()
+        let f=front(),tr=trusted(),ready=isReady(f,tr)
+        let meta="auto=\(m["auto"] ?? "-") idle_ms=\(m["idle_ms"] ?? "-") try=\(m["try"] ?? "-") queued_ms=\(m["queued_ms"] ?? "-")"
+        func finish(_ out:[String:Any],_ note:String=""){
+            var out=out
+            out["st"]=state()
+            vlog("\(action) \(meta) \(note) act_ms=\(Int(Date().timeIntervalSince(t0)*1000)) -> code=\(out["code"] ?? "") ok=\(out["ok"] ?? false)")
+            done(out)
+            broadcast()
+        }
+        // A session that lost its target is closed before anything else happens.
+        if let s=cur,let reason=staleReason(s,f) {closeSession(reason)}
+        switch action {
+        case "new":
+            closeSession("manual")
+            finish(["ok":true,"code":"session_closed"])
+        case "paste":
+            guard let raw=m["text"] as? String,!raw.isEmpty,raw.utf8.count<=48000 else{finish(["code":"split_text"]);return}
+            let text=normalizeNewlines(raw)
+            guard ready,let f else{
+                // No auto-paste possible: leave the text on the clipboard for a manual paste.
+                if dryRun {vlog("DRY clipboard only: \(quoted(text))")}
+                else if !clipboard.put(text,transient:false) {finish(["code":"clipboard_busy"]);return}
+                ended.append(["sid":"\(boot)-c\(counter)","app":f?.name ?? "","text":text,"reason":"copied","t":nowMs(),"end":nowMs()])
+                counter+=1;rev+=1
+                finish(["ok":true,"code":tr ? "copied":"no_ax","arg":f?.name ?? "","hist":ended],"chars=\(text.count)")
+                return
+            }
+            if cur==nil {
+                counter+=1
+                cur=Session(sid:"\(boot)-\(counter)",pid:f.pid,app:f.name,text:"",v:0,t:nowMs(),last:Date(),axWindow:focusedWindow(f.pid),fakeWindow:f.win)
+                dryField=""
+                vlog("session \(cur!.sid) opened app=\(f.name) pid=\(f.pid)")
+            }
+            cur!.text+=text;cur!.v+=1;cur!.last=Date();rev+=1
+            let sid=cur!.sid,expect=cur!.text
+            let plan=EditPlan(suffix:0,delete:0,insert:text)
+            run([.paste(text)],plan:plan,pid:f.pid,sid:sid,expect:expect){ok in
+                finish(ok ? ["ok":true,"code":"pasted","arg":f.name,"added":text,"sid":sid]:["code":"interrupted","arg":f.name],"chars=\(text.count)")
+            }
+        case "edit":
+            guard let s=cur,(m["sid"] as? String)==s.sid,ready,let f else{
+                // Not editable any more (or no auto-paste): make that final so phone and Mac agree.
+                if let s=cur,(m["sid"] as? String)==s.sid {closeSession("switched")}
+                finish(["code":"closed","hist":ended]);return
+            }
+            guard (m["base"] as? Int)==s.v else{finish(["code":"conflict"],"base=\(m["base"] ?? "-") have=\(s.v)");return}
+            guard let raw=m["text"] as? String,raw.utf8.count<=48000 else{finish(["code":"split_text"]);return}
+            let text=normalizeNewlines(raw)
+            let plan=editPlan(old:s.text,new:text)
+            if plan.isNoop {finish(["ok":true,"code":"edited","sid":s.sid],"noop");return}
+            cur!.text=text;cur!.v+=1;cur!.last=Date();rev+=1
+            run(steps(for:plan),plan:plan,pid:f.pid,sid:s.sid,expect:text){ok in
+                finish(ok ? ["ok":true,"code":"edited","arg":f.name,"sid":s.sid]:["code":"interrupted","arg":f.name],
+                       "keys=\(plan.keyCount) left=\(plan.suffix) del=\(plan.delete) ins=\(plan.insert.count)")
+            }
+        case "enter":
+            guard let s=cur,(m["sid"] as? String)==s.sid,ready,let f else{finish(["code":"expired","hist":ended]);return}
+            run([.keys(keyReturn,1,"return")],plan:nil,pid:f.pid,sid:s.sid,expect:s.text){ok in
+                if ok {self.closeSession("entered")}
+                finish(ok ? ["ok":true,"code":"enter_pressed","hist":self.ended]:["code":"interrupted"])
+            }
+        default:
+            finish(["code":"bad_action"])
+        }
+    }
+    /// Replays steps into the frontmost app on a background queue (the main queue
+    /// keeps serving heartbeats). Stops, and closes the session, if the frontmost
+    /// app changes underneath.
+    func run(_ list:[Step],plan:EditPlan?,pid:pid_t,sid:String,expect:String,_ done:@escaping(Bool)->Void){
+        injectQ.async {
+            func frontStill()->Bool {DispatchQueue.main.sync{self.front()?.pid==pid}}
+            var ok=frontStill()
+            let summary=list.map{$0.text}.joined(separator:", ")
+            if dryRun {
+                if ok {
+                    let field:String=DispatchQueue.main.sync{
+                        if let plan {self.dryField=applyPlan(plan,to:self.dryField).text}
+                        return self.dryField
+                    }
+                    vlog("DRY \(sid) keys: \(summary) | field=\(quoted(field,200))\(plan != nil && field != expect ? " MISMATCH expected \(quoted(expect,200))":"")")
+                } else {vlog("DRY \(sid) skipped (front app changed): \(summary)")}
+            } else if ok {
+                outer: for (i,step) in list.enumerated() {
+                    switch step {
+                    case let .keys(code,count,_):
+                        let flags:CGEventFlags=(code==keyLeft || code==keyRight) ? arrowFlags:[]
+                        for n in 0..<count {
+                            if n>0,n%25==0,!frontStill() {ok=false;break outer}
+                            press(code,flags,hold:count==1 ? 12000:1500,gap:keyGapUs)
+                        }
+                    case let .paste(text):
+                        guard frontStill(),DispatchQueue.main.sync(execute:{self.clipboard.put(text,transient:true)}) else{ok=false;break outer}
+                        usleep(40000)
+                        press(keyV,.maskCommand)
+                        // Let the app finish inserting before the caret is moved again.
+                        if i<list.count-1 {usleep(UInt32(min(600000,150000+text.count*400)))}
+                        DispatchQueue.main.async{self.clipboard.scheduleRestore()}
+                    }
+                }
+                vlog("keys \(sid): \(summary)\(ok ? "":" ABORTED front app changed")")
+            }
+            DispatchQueue.main.async{
+                if !ok,self.cur?.sid==sid {self.closeSession("switched")}
+                done(ok)
+            }
+        }
     }
 }
 let app=NSApplication.shared
