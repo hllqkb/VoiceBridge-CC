@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#F5F4EE" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1F1E1D" media="(prefers-color-scheme: dark)">
-<meta name="color-scheme" content="light dark"><link rel="icon" href="/mic.png" sizes="512x512" type="image/png"><link rel="apple-touch-icon" href="/mic.png"><title>VoiceBridge</title>
+<meta name="color-scheme" content="light dark"><link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><title>VoiceBridge</title>
 <style>
 :root{--bg:#F5F4EE;--surface:#FDFCFA;--sunken:#EFEDE4;--ink:#1F1E1D;--ink2:#3D3929;--muted:#73726C;--faint:#A19E94;--line:#E4E1D6;--accent:#C96442;--accent-hi:#D97757;--accent-soft:#F4E4DB;--on-accent:#FFFDF9;--ok:#5F8B5A;--ok-soft:#E6EEDF;--wait:#C08A2E;--scrim:rgba(31,30,29,.38);--shadow:0 1px 2px rgba(61,57,41,.04),0 8px 28px rgba(61,57,41,.07);
 --serif:ui-serif,"New York","Iowan Old Style","Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;--sans:system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
@@ -47,6 +47,12 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 #paste:active:not(:disabled){background:var(--accent-hi)}
 #paste:disabled{box-shadow:none}
 #send{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+/* Quick phrases: one tap types and sends */
+.phrases{display:flex;gap:8px;overflow-x:auto;margin:12px -16px 0;padding:0 16px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.phrases::-webkit-scrollbar{display:none}
+.phrase{flex:none;height:40px;max-width:70vw;padding:0 15px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink2);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-touch-callout:none;transition:background .12s,transform .08s}
+.phrase.down{background:var(--accent-soft);transform:scale(.97)}
+.phrase.held{background:var(--accent-soft);border-color:var(--accent-hi);color:var(--accent)}
 #msg{min-height:21px;margin:10px 6px 0;color:var(--muted);font-size:13.5px;line-height:1.5}
 #msg.good{color:var(--ok)}#msg.note{color:var(--wait)}
 
@@ -124,6 +130,14 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 .seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .btn{flex:none;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:13.5px;color:var(--ink2);background:var(--surface)}
 .btn:active{background:var(--sunken)}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.field{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:15px;outline:none}
+.field:focus{border-color:var(--accent-hi)}
+.prow{gap:6px;min-height:50px;padding:6px 10px 6px 12px}
+.mini{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--muted)}
+.mini:active:not(:disabled){background:var(--sunken)}
+.mini svg{width:16px;height:16px}
+.mini.del{color:var(--accent)}
 #diagList{margin:0;padding:0 16px 12px;list-style:none;font:12px/1.7 ui-monospace,Menlo,monospace;color:var(--muted)}
 @media(max-height:520px){#draft{height:76px}.tools{margin:6px 0 8px}.big{min-height:48px}.sec{margin-top:16px}}
 </style></head>
@@ -149,6 +163,7 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div class="tools"><small id="count"></small><button class="chip" id="undo" data-i="undo"></button><button class="chip" id="clear" data-i="clear"></button><button class="chip" id="newline" data-i="newline"></button></div>
 <div class="actions"><button class="big" id="paste" data-i="paste" disabled></button><button class="big" id="send" data-i="send" disabled></button></div>
 </section>
+<div class="phrases" id="phrases" hidden></div>
 <p id="msg" role="status"></p>
 
 <section class="sec" id="liveSec">
@@ -178,11 +193,18 @@ h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:
 <div class="item stack" id="delayItem"><div class="t"><b data-i="delay"></b></div><div class="seg" id="delaySeg"><button data-ms="500">0.5</button><button data-ms="800">0.8</button><button data-ms="1200">1.2</button><button data-ms="2000">2</button></div></div>
 <div class="item"><div class="t"><b data-i="clipRestore"></b><small data-i="clipRestoreSub"></small></div><button class="switch" id="clipSwitch" role="switch"></button></div>
 </div>
+<div class="group" style="margin-top:10px">
+<div class="item"><div class="t"><b data-i="phrTitle"></b><small data-i="phrSub"></small></div></div>
+<div id="phrList"></div>
+<div class="item prow"><input class="field" id="phrNew" maxlength="200" enterkeyhint="done"><button class="btn" id="phrAdd" data-i="add"></button></div>
+</div>
 <h3 data-i="gConn"></h3>
 <div class="group">
 <div class="item"><div class="t"><b data-i="connState"></b></div><span class="v" id="setConn"></span></div>
 <div class="item"><div class="t"><b data-i="target"></b></div><span class="v" id="setTarget"></span></div>
 <div class="item"><div class="t"><b data-i="macAddr"></b></div><span class="v" id="setAddr"></span></div>
+<div class="item"><div class="t"><b data-i="secTitle"></b><small id="secSub"></small></div><a class="btn" id="secBtn" data-i="secBtn" hidden></a></div>
+<div class="item"><div class="t"><b data-i="awake"></b><small id="awakeSub"></small></div><button class="switch" id="awakeSwitch" role="switch"></button></div>
 <div class="item"><div class="t"><b data-i="reconnectTitle"></b><small data-i="reconnectSub"></small></div><button class="btn" id="reconnect" data-i="reconnectNow"></button></div>
 <div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div><button class="btn" id="repairBtn" data-i="repairBtn"></button></div>
 </div>
@@ -214,6 +236,9 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  waiting:'待送达',waitingEnter:'待回车',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车 15 秒内没能送达，已取消。',enterDroppedText:'回车 15 秒内没能送达，已取消，文字已放回输入框。',
  enterQueued:'还没连上电脑，连上后会按回车（15 秒内有效）',open:'展开',fold:'收起',
  enter_no_ax:'电脑未开启辅助功能，没法按回车',enter_blocked:'电脑当前是 {arg}，不往这里按回车',copiedToo:'，文字已复制到电脑',
+ phrTitle:'快捷短语',phrSub:'点一下：输入到电脑并回车。长按：放进输入框，不发送',add:'添加',phrNew:'新短语',phrUp:'上移',phrDown:'下移',phrDel:'删除',phrInserted:'已放进输入框',phraseDropped:'短语 15 秒内没能送达，已取消。',
+ secTitle:'安全连接',secOn:'已通过 https 连接。可以在浏览器菜单里选添加到主屏幕',secOnApp:'已通过 https 连接，正以应用方式运行',secOff:'当前是普通连接。安装一次证书后，才能保持屏幕常亮、添加到主屏幕',secNone:'这台电脑没能启用 https，只能用普通连接',secWarn:'已通过 https 连接，但手机还没有信任证书，不能添加到主屏幕',secBtn:'去安装',
+ awake:'保持屏幕常亮',awakeOn:'页面在前台并且已连接时，屏幕不会自动熄灭',awakeNeed:'需要先开启安全连接',awakeFail:'浏览器没有允许，可能是省电模式',awakeOff:'已关闭',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
  autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
  connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
@@ -237,6 +262,9 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  waiting:'Queued',waitingEnter:'Enter queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter could not be delivered within 15 seconds and was cancelled.',enterDroppedText:'Enter could not be delivered within 15 seconds and was cancelled; the text is back in the input box.',
  enterQueued:'Not connected yet; Enter is pressed once connected (within 15 seconds)',open:'Open',fold:'Close',
  enter_no_ax:'Accessibility is off on the computer, so Enter cannot be pressed',enter_blocked:'The computer is on {arg}; Enter is not pressed there',copiedToo:'; the text was copied to the computer',
+ phrTitle:'Quick phrases',phrSub:'Tap: type on the computer and press Enter. Long press: put it in the input box without sending',add:'Add',phrNew:'New phrase',phrUp:'Move up',phrDown:'Move down',phrDel:'Delete',phrInserted:'Added to the input box',phraseDropped:'A phrase could not be delivered within 15 seconds and was cancelled.',
+ secTitle:'Secure connection',secOn:'Connected over https. Use Add to Home screen in the browser menu to install',secOnApp:'Connected over https, running as an app',secOff:'This is a plain connection. Install the certificate once to keep the screen awake and add to the Home screen',secNone:'This computer could not turn on https; only the plain connection works',secWarn:'Connected over https, but the phone does not trust the certificate yet, so it cannot be added to the Home screen',secBtn:'Set up',
+ awake:'Keep screen awake',awakeOn:'While this page is in front and connected, the screen stays on',awakeNeed:'Needs the secure connection first',awakeFail:'The browser refused, possibly because of battery saver',awakeOff:'Off',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
  autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
  connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
@@ -266,7 +294,7 @@ if(![500,800,1200,2000].includes(autoDelay))autoDelay=800;
 
 // ---- Pairing key ----------------------------------------------------------------
 let key=location.hash.slice(1)||raw('key');
-if(location.hash){try{localStorage.setItem('key',key)}catch{}history.replaceState(null,'','/')}
+if(location.hash){try{localStorage.setItem('key',key)}catch{}history.replaceState(null,'',location.pathname)}
 
 // ---- State ----------------------------------------------------------------------
 let st=null;                       // last server state
@@ -279,8 +307,30 @@ let flash=null,flashTimer=0;
 const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const saveQ=()=>LS.set('queue',Q);
 
+// ---- Secure-context extras: screen wake lock, service worker -----------------------
+// Both only exist when the page is opened over https with the local certificate trusted.
+let keepAwake=LS.get('awake',true),wakeLock=null,wlState='-',swState='-',capsNoted=false;
+const standalone=()=>{try{return matchMedia('(display-mode: standalone)').matches}catch{return false}};
+const caps=()=>({sec:window.isSecureContext?1:0,wl:'wakeLock' in navigator?1:0,wls:wlState,sw:swState,disp:standalone()?'standalone':'browser'});
+async function syncWake(){
+ if(!('wakeLock' in navigator))return;
+ if(!keepAwake){if(wakeLock){try{await wakeLock.release()}catch{}wakeLock=null;wlState='off'}return}
+ // The browser drops the lock whenever the page is hidden, so it is taken again each time it comes back.
+ if(document.hidden||!link||(wakeLock&&!wakeLock.released))return;
+ try{
+  wakeLock=await navigator.wakeLock.request('screen');wlState='on';
+  wakeLock.addEventListener('release',()=>{if(wlState==='on')wlState='released'});
+ }catch(e){wlState='fail:'+e.name}
+ if(!capsNoted){capsNoted=true;note('caps',caps())}
+ if(!el('settings').hidden)renderSettings();
+}
+if('serviceWorker' in navigator&&window.isSecureContext){
+ navigator.serviceWorker.register('/sw.js').then(()=>{swState='ok'},e=>{swState='fail:'+e.name}).then(()=>note('sw',{state:swState}));
+}
+
 // ---- Connection: persistent WebSocket, HTTP as a fallback ------------------------
-const WS_URL='ws://'+location.hostname+':'+((+location.port||80)+1)+'/';
+const SECURE=location.protocol==='https:';
+const WS_URL=(SECURE?'wss://':'ws://')+location.hostname+':'+((+location.port||80)+1)+'/';
 let link=null,ws=null,pend=new Set(),waiting=new Map(),seq=0;
 let attempts=0,wsFails=0,retryTimer=0,rescan=false,everUp=false,reconnects=0;
 let downSince=performance.now(),lastOkWall=0,lastPing=0,pingBusy=false,lastRtt=0,lastWsTry=0,httpBusy=false,httpFails=0,hiddenAt=0;
@@ -309,7 +359,7 @@ function up(kind){
   if(everUp){reconnects++;note('recovered',{ms:Math.round(performance.now()-downSince),attempts,via:kind,fails:repeats})}
   everUp=true;repeats={};
  }
- attempts=0;updateConn();
+ attempts=0;updateConn();syncWake();
 }
 function down(why,extra){
  if(link!==null){link=null;downSince=performance.now();note(why,extra)}
@@ -337,7 +387,7 @@ function openSocket(){
   pend.clear();
   const connectMs=Math.round(s.openedAt-t0);
   if(connectMs>1000)note('ws_connect_slow',{ms:connectMs});
-  wsRequest({a:'hello',key,ua:navigator.userAgent,page:PAGE_TAG,reconnects},4000).then(r=>{
+  wsRequest({a:'hello',key,ua:navigator.userAgent,page:PAGE_TAG,reconnects,caps:caps()},4000).then(r=>{
    if(r.code==='rescan'){rescan=true;kill('rescan');return}
    wsFails=0;up('ws');onHello(r);
   }).catch(()=>kill('hello_timeout'));
@@ -386,7 +436,7 @@ function transport(m,timeout){
 }
 function tryHttp(){
  if(httpBusy||link||rescan)return;httpBusy=true;
- httpCall({a:'hello',ua:navigator.userAgent,page:PAGE_TAG,reconnects,via:'http'}).then(r=>{if(!link){httpFails=0;up('http');onHello(r)}})
+ httpCall({a:'hello',ua:navigator.userAgent,page:PAGE_TAG,reconnects,via:'http',caps:caps()}).then(r=>{if(!link){httpFails=0;up('http');onHello(r)}})
   .catch(e=>{if(e.message==='RESCAN'){rescan=true;updateConn()}else note('http_fail',{kind:e.message})}).finally(()=>{httpBusy=false});
 }
 function ping(timeout=4000){
@@ -456,7 +506,7 @@ function wake(){
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){hiddenAt=Date.now();return}
  if(hiddenAt&&Date.now()-hiddenAt>3000)note('visible',{hiddenMs:Date.now()-hiddenAt});
- wake();
+ wake();syncWake();
 });
 window.addEventListener('online',wake);window.addEventListener('pageshow',e=>{if(e.persisted)wake()});window.addEventListener('focus',wake);
 
@@ -560,7 +610,7 @@ function mergeHist(list){
 }
 function applyState(s){
  if(!s)return;
- st=s;
+ st=s;renderPhraseRow();
  const ss=s.sess;
  if(!ss){if(live)endLive(live.sid.startsWith(s.boot+'-')?'switched':'restart')}
  else if(!live||live.sid!==ss.sid){
@@ -629,7 +679,8 @@ function renderPending(){
 function dropEnter(op){
  // Enter is only worth pressing right away; a late one could send something unintended.
  // A draft that never left the phone goes back into the box; one that was sent may already be on the computer.
- if(op.text&&!op.sent){box.value=op.text+box.value;grow(box);refresh();say(S.enterDroppedText,'note',9000)}
+ if(op.phrase)say(S.phraseDropped,'note',7000);
+ else if(op.text&&!op.sent){box.value=op.text+box.value;grow(box);refresh();say(S.enterDroppedText,'note',9000)}
  else say(S.enterDropped,'note',7000);
 }
 function expireEnters(){
@@ -682,7 +733,8 @@ function onReply(op,r){
  else if(op.a==='enter'){
   if(r.ok){sayCode(r,'good');return}
   if(S[r.code])say(fmt(S[r.code],r)+(r.copied?S.copiedToo:''),'note',7000);
-  if(op.text&&!r.copied&&r.code!=='interrupted'){box.value=op.text+box.value;grow(box);refresh()}
+  // A draft comes back into the box; a quick phrase does not, it is one tap away anyway.
+  if(op.text&&!op.phrase&&!r.copied&&r.code!=='interrupted'){box.value=op.text+box.value;grow(box);refresh()}
  }
  else sayCode(r,r.ok?'good':'note');
  if(live&&sessBox.value!==live.text)scheduleEdit();
@@ -748,6 +800,72 @@ el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
 // Keep the keyboard open when a button is tapped.
 document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
 
+// ---- Quick phrases ---------------------------------------------------------------------
+// The list lives on the computer and arrives with its state. Tap sends the phrase
+// followed by Enter (the Enter action with the phrase as its text); a long press only puts it into the input box.
+const phraseList=()=>(st&&Array.isArray(st.phr))?st.phr:[];
+function sendPhrase(text){
+ // Same path as the Enter button with a draft: the computer pastes the text and presses Return in one go.
+ if(live&&sessBox.value!==live.text)flushEdit();
+ enqueue({a:'enter',text,phrase:1});
+ if(!link)say(S.enterQueued,'note',4000);
+}
+function insertPhrase(text){
+ clearTimeout(autoTimer);previous=box.value;
+ box.setRangeText(text,box.selectionStart,box.selectionEnd,'end');
+ grow(box);refresh();box.focus();say(S.phrInserted,'',1800);
+}
+function phraseChip(text){
+ const b=make('button','phrase',text);
+ let timer=0,held=false,x=0,y=0;
+ const stop=()=>{clearTimeout(timer);timer=0;b.classList.remove('down')};
+ b.addEventListener('pointerdown',e=>{
+  held=false;x=e.clientX;y=e.clientY;b.classList.add('down');
+  timer=setTimeout(()=>{timer=0;held=true;b.classList.remove('down');b.classList.add('held');setTimeout(()=>b.classList.remove('held'),500);
+   if(navigator.vibrate)try{navigator.vibrate(12)}catch{}insertPhrase(text)},450);
+ });
+ b.addEventListener('pointermove',e=>{if(timer&&Math.hypot(e.clientX-x,e.clientY-y)>10)stop()});   // scrolling the row is not a press
+ b.addEventListener('pointerup',stop);b.addEventListener('pointercancel',stop);b.addEventListener('pointerleave',stop);
+ b.addEventListener('contextmenu',e=>e.preventDefault());
+ b.addEventListener('click',()=>{if(held){held=false;return}sendPhrase(text)});
+ return b;
+}
+function renderPhraseRow(){
+ const row=el('phrases'),list=phraseList(),sig=JSON.stringify(list);
+ row.hidden=!list.length;
+ if(row.dataset.sig===sig)return;
+ row.dataset.sig=sig;row.textContent='';
+ for(const p of list)row.append(phraseChip(p));
+}
+const ICON={up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+ down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+ del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'};
+function savePhrases(list){
+ const clean=[];for(const p of list){const t=p.trim();if(t&&!clean.includes(t)&&clean.length<12)clean.push(t)}
+ if(st)st.phr=clean;
+ renderPhraseRow();renderPhraseEditor(true);
+ transport({a:'set',phrases:clean},4000).then(r=>{if(r.st)applyState(r.st);renderPhraseEditor(true)}).catch(()=>{});
+}
+function renderPhraseEditor(force){
+ const wrap=el('phrList'),list=phraseList(),sig=JSON.stringify(list)+lang+(link?1:0);
+ // Never rebuild under the user's fingers while a row is being edited.
+ if(!force&&(wrap.dataset.sig===sig||wrap.contains(document.activeElement)))return;
+ wrap.dataset.sig=sig;wrap.textContent='';
+ list.forEach((p,i)=>{
+  const row=make('div','item prow'),field=make('input','field');
+  field.value=p;field.maxLength=200;field.disabled=!link;field.setAttribute('aria-label',S.phrTitle+' '+(i+1));
+  field.addEventListener('change',()=>{const next=phraseList().slice();next[i]=field.value;savePhrases(next)});
+  const btn=(kind,label,off,fn)=>{const b=make('button','mini'+(kind==='del'?' del':''));b.innerHTML=ICON[kind];b.setAttribute('aria-label',label);b.disabled=off||!link;b.onclick=fn;return b};
+  const move=d=>()=>{const next=phraseList().slice();[next[i],next[i+d]]=[next[i+d],next[i]];savePhrases(next)};
+  row.append(field,btn('up',S.phrUp,i===0,move(-1)),btn('down',S.phrDown,i===list.length-1,move(1)),btn('del',S.phrDel,false,()=>{const next=phraseList().slice();next.splice(i,1);savePhrases(next)}));
+  wrap.append(row);
+ });
+ el('phrNew').placeholder=S.phrNew;el('phrNew').disabled=!link||list.length>=12;el('phrAdd').disabled=!link||list.length>=12;
+}
+function addPhrase(){const t=el('phrNew').value.trim();if(!t)return;el('phrNew').value='';savePhrases(phraseList().concat([t]))}
+el('phrAdd').onclick=addPhrase;
+el('phrNew').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPhrase()}});
+
 // ---- Pairing by code -----------------------------------------------------------------
 let wantPair=false,pairBusy=false,pairLockUntil=0,pairNote='';
 const codeBox=el('code');
@@ -802,6 +920,15 @@ function renderSettings(){
  el('setConn').textContent=link?S.connected+' · '+(link==='ws'?S.viaWs:S.viaHttp)+(lastRtt?' · '+lastRtt+' ms':''):label;
  el('setTarget').textContent=(link&&st&&st.front)||S.none;
  el('setAddr').textContent=location.host;
+ const secure=!!window.isSecureContext,canTLS=!st||st.tls!==false;
+ // https opened by tapping through the browser warning: the lock works, installing does not.
+ const warned=secure&&swState.startsWith('fail');
+ el('secSub').textContent=warned?S.secWarn:secure?(standalone()?S.secOnApp:S.secOn):canTLS?S.secOff:S.secNone;
+ el('secBtn').hidden=(secure&&!warned)||!canTLS;el('secBtn').href='http://'+location.hostname+':'+(SECURE?+location.port-2:location.port)+'/?setup=1';
+ const canWake='wakeLock' in navigator;
+ el('awakeSwitch').setAttribute('aria-checked',keepAwake&&canWake?'true':'false');el('awakeSwitch').setAttribute('aria-label',S.awake);el('awakeSwitch').disabled=!canWake;
+ el('awakeSub').textContent=!canWake?S.awakeNeed:!keepAwake?S.awakeOff:wlState.startsWith('fail')?S.awakeFail:S.awakeOn;
+ renderPhraseEditor();
  const clip=!st||st.clip!==false;el('clipSwitch').setAttribute('aria-checked',clip?'true':'false');el('clipSwitch').setAttribute('aria-label',S.clipRestore);el('clipSwitch').disabled=!link;
  el('ver').textContent=APP_VERSION;
  el('diagSub').textContent=S.diagSub.replace('{n}',reconnects).replace('{m}',diag.length);
@@ -818,6 +945,7 @@ el('settings').addEventListener('click',e=>{if(e.target===el('settings'))openSet
 el('autoSwitch').onclick=()=>{autoOn=!autoOn;LS.set('auto',autoOn);if(autoOn)schedule();else clearTimeout(autoTimer);renderSettings()};
 // Clipboard restore is a setting of the computer, so it is changed there and read back from its state.
 el('clipSwitch').onclick=()=>{const want=!(st&&st.clip!==false);transport({a:'set',restoreClipboard:want},4000).then(r=>{if(r.st)applyState(r.st);renderSettings()}).catch(()=>{})};
+el('awakeSwitch').onclick=()=>{keepAwake=!keepAwake;LS.set('awake',keepAwake);syncWake().then(renderSettings);renderSettings()};
 el('delaySeg').onclick=e=>{const b=e.target.closest('[data-ms]');if(!b)return;autoDelay=+b.dataset.ms;LS.set('autoDelay',autoDelay);renderSettings()};
 el('reconnect').onclick=()=>{if(link==='ws')kill('manual_reconnect');else wake();renderSettings()};
 el('copyDiag').onclick=()=>copyText(JSON.stringify({version:APP_VERSION,link:link||'none',rtt:lastRtt,reconnects,ua:navigator.userAgent,events:seen},null,1),S.copyDone);

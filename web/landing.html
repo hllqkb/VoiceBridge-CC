@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F5F4EE" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1F1E1D" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark"><link rel="icon" href="/icon-192.png" type="image/png"><title>VoiceBridge</title>
+<style>
+:root{--bg:#F5F4EE;--surface:#FDFCFA;--sunken:#EFEDE4;--ink:#1F1E1D;--ink2:#3D3929;--muted:#73726C;--faint:#A19E94;--line:#E4E1D6;--accent:#C96442;--accent-hi:#D97757;--on-accent:#FFFDF9;--ok:#5F8B5A;--shadow:0 1px 2px rgba(61,57,41,.04),0 8px 28px rgba(61,57,41,.07);
+--serif:ui-serif,"New York","Iowan Old Style","Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;--sans:system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#1F1E1D;--surface:#2A2927;--sunken:#242321;--ink:#F5F4EE;--ink2:#DEDBD0;--muted:#A6A39A;--faint:#7C7A72;--line:#3D3C38;--accent:#D97757;--accent-hi:#E08A6D;--on-accent:#1F1E1D;--ok:#8DB588;--shadow:0 1px 2px rgba(0,0,0,.2),0 10px 30px rgba(0,0,0,.28)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans)}
+main{max-width:580px;margin:auto;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{font:600 21px/1.2 var(--serif);margin:0 0 14px;display:flex;align-items:center;gap:9px}
+.logo{width:28px;height:28px;flex:none}
+h2{font:600 23px/1.3 var(--serif);margin:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:24px 20px 18px}
+.lead{color:var(--muted);font-size:14.5px;margin:8px 0 0}
+.seg{display:flex;padding:3px;border-radius:12px;background:var(--sunken);margin:18px 0 0}
+.seg button{flex:1;min-height:36px;border:0;border-radius:9px;background:transparent;font:inherit;font-size:14px;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+ol{margin:14px 0 0;padding-left:22px;color:var(--ink2);font-size:14.5px;line-height:1.75}
+ol li+li{margin-top:6px}
+ol small{display:block;color:var(--faint);font-size:12.5px;line-height:1.5}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;border-radius:16px;font:600 16.5px var(--sans);text-decoration:none;margin-top:12px;border:1px solid transparent;cursor:pointer}
+.primary{background:var(--accent);color:var(--on-accent);margin-top:20px}
+.secondary{background:transparent;color:var(--ink2);border-color:var(--line)}
+#state{min-height:21px;margin:14px 2px 0;font-size:13.5px;color:var(--muted)}
+#state.ok{color:var(--ok)}
+.plain{margin:18px 4px 0;font-size:13.5px;color:var(--faint);line-height:1.6}
+.plain a{color:var(--muted)}
+.why{margin:16px 4px 0;font-size:12.5px;color:var(--faint);line-height:1.6}
+[hidden]{display:none!important}
+</style></head>
+<body><main>
+<h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1>
+<section class="card" id="card" hidden>
+<h2 data-i="title"></h2>
+<p class="lead" data-i="lead"></p>
+<div class="seg" id="os"><button data-os="android">Android</button><button data-os="ios">iPhone</button></div>
+<ol id="android"><li data-i="a1"></li><li><span data-i="a2"></span><small data-i="a2s"></small></li><li data-i="a3"></li></ol>
+<ol id="ios" hidden><li data-i="i1"></li><li data-i="i2"></li><li data-i="i3"></li><li data-i="a3"></li></ol>
+<a class="big primary" id="download" data-i="download"></a>
+<a class="big secondary" id="open" data-i="open"></a>
+<p id="state" role="status"></p>
+</section>
+<p class="plain" id="plainRow" hidden><span data-i="plainLead"></span> <a id="plain" href="/app" data-i="plain"></a></p>
+<p class="why" id="why" data-i="why" hidden></p>
+</main>
+<script>
+// Setup page, served over plain http. It forwards to the https page as soon as
+// this phone trusts the computer's certificate, and explains how to get there.
+const L={
+zh:{title:'开启安全连接',lead:'安装一次证书，之后页面可以保持屏幕常亮，也能添加到主屏幕。',
+ a1:'点下面的下载证书，文件会存到手机的下载目录',a2:'打开手机设置，依次进入：安全 > 加密与凭据 > 安装证书 > CA 证书，选刚下载的 VoiceBridge-CA.crt',a2s:'不同品牌的路径略有不同，可以在设置里直接搜“证书”',a3:'回到这个页面，点打开 VoiceBridge',
+ i1:'用 Safari 打开本页，点下载证书，并允许下载描述文件',i2:'打开设置，点已下载描述文件，安装',i3:'再进入：设置 > 通用 > 关于本机 > 证书信任设置，打开 VoiceBridge 的开关',
+ download:'下载证书',open:'打开 VoiceBridge',checking:'正在检查安全连接',trusted:'这台手机已经信任证书',untrusted:'这台手机还没有信任证书',forwarding:'正在打开',
+ plainLead:'不想安装？',plain:'用普通连接继续',why:'证书由你的电脑生成，私钥只保存在电脑上，并且只对局域网地址有效，不能用来冒充其他网站。',noTLS:'这台电脑没能启用安全连接，正在用普通连接打开'},
+en:{title:'Turn on the secure connection',lead:'Install the certificate once. After that the page can keep the screen awake and be added to the Home screen.',
+ a1:'Tap Download certificate below; the file goes to your Downloads folder',a2:'Open Settings and go to Security > Encryption & credentials > Install a certificate > CA certificate, then pick VoiceBridge-CA.crt',a2s:'The path differs between brands; searching Settings for "certificate" finds it',a3:'Come back to this page and tap Open VoiceBridge',
+ i1:'Open this page in Safari, tap Download certificate and allow the profile download',i2:'Open Settings, tap Profile Downloaded and install it',i3:'Then go to Settings > General > About > Certificate Trust Settings and switch VoiceBridge on',
+ download:'Download certificate',open:'Open VoiceBridge',checking:'Checking the secure connection',trusted:'This phone already trusts the certificate',untrusted:'This phone does not trust the certificate yet',forwarding:'Opening',
+ plainLead:'Rather not install it?',plain:'Continue with the plain connection',why:'The certificate is made by your computer. Its private key stays on the computer, and it is only valid for local network addresses, so it cannot be used to impersonate other sites.',noTLS:'This computer could not turn on the secure connection; opening the plain one'}
+};
+const get=k=>{try{return localStorage.getItem(k)||''}catch{return ''}},put=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const lang=L[get('lang')]?get('lang'):String(navigator.language||'en').toLowerCase().startsWith('zh')?'zh':'en',S=L[lang];
+const el=id=>document.getElementById(id);
+document.documentElement.lang=lang;
+for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
+// The pairing key arrives in the hash (QR code) or is already stored from an earlier visit.
+let key=location.hash.slice(1)||get('key');
+if(location.hash){put('key',key);history.replaceState(null,'',location.pathname+location.search)}
+const TLS='__TLS__'==='1',setup=/[?&]setup/.test(location.search);
+const secure='https://'+location.hostname+':'+((+location.port||80)+2)+'/';
+const withKey=u=>u+(key?'#'+key:'');
+const go=u=>location.replace(withKey(u));
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+function pickOS(os){
+ el('android').hidden=os!=='android';el('ios').hidden=os!=='ios';
+ for(const b of el('os').children)b.className=b.dataset.os===os?'on':'';
+ // iOS offers to install the profile only when the file is not sent as a download.
+ el('download').href='/ca.crt'+(os==='ios'?'?inline=1':'');
+}
+el('os').onclick=e=>{const b=e.target.closest('[data-os]');if(b)pickOS(b.dataset.os)};
+pickOS(ios?'ios':'android');
+el('open').href=withKey(secure);
+el('plain').href=withKey('/app');
+el('plain').onclick=()=>put('plain','1');
+function show(){el('card').hidden=false;el('plainRow').hidden=false;el('why').hidden=false}
+// A request to the https port only succeeds when the browser accepts the certificate.
+async function trusted(){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),2500);
+ try{return (await fetch(secure+'ping',{cache:'no-store',signal:c.signal})).ok}catch{return false}finally{clearTimeout(timer)}
+}
+let checking=false;
+async function check(first){
+ if(checking)return;checking=true;
+ if(!TLS){el('state').textContent=S.noTLS;go('/app');return}
+ if(!first)el('state').textContent=S.checking;
+ const ok=await trusted();checking=false;
+ el('state').className=ok?'ok':'';
+ if(ok&&!setup){el('state').textContent=S.forwarding;go(secure);return}
+ // Someone who chose the plain connection before is not asked again on every visit.
+ if(!ok&&first&&!setup&&get('plain')==='1'){go('/app');return}
+ show();el('state').textContent=ok?S.trusted:S.untrusted;
+}
+check(true);
+// A key handed over while the page is already open (same address, new hash) needs a fresh start.
+window.addEventListener('hashchange',()=>location.reload());
+// Coming back from Settings after installing the certificate: look again.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)check(false)});
+</script></body></html>
