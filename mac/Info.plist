@@ -20,6 +20,8 @@
 	<string>12.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>列出并切换 iTerm2 的标签页和分屏。 List and switch iTerm2 tabs and panes from your paired phone.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>接收同一 Wi-Fi 下已配对手机输入的文字。 Receive text from your paired phone on the same Wi-Fi.</string>
 </dict>

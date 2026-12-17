@@ -11,6 +11,7 @@ import CoreImage
 // --log PATH              log file (default ~/Library/Logs/VoiceBridge.log)
 // --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark,
 //                         --compact for the compact bar, --phones N for N connected phones)
+// --list-targets          print what the window switcher would list (counts only) and exit
 // --show-window           with --dryrun: open the window as the real app does (for tests)
 let launchArgs = CommandLine.arguments
 func argValue(_ name:String)->String? {
@@ -246,6 +247,7 @@ let compactSize = NSSize(width:320,height:48)
 let rendering = argValue("--render-window") != nil
 let phrasesName = dryRun ? "phrases-dryrun":"phrases"
 let defaultPhrases = ["继续","可以归档吗","好的，开干"]
+let iTermBundleID = "com.googlecode.iterm2"
 let pairMaxFails = 5
 let pairLockSeconds:Double = dryRun ? (Double(argValue("--lockout-seconds") ?? "") ?? 60):60
 func newPairCode()->String {String(format:"%06d",Int.random(in:0..<1_000_000))}
@@ -279,6 +281,14 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     /// The code is only accepted for a while after the pairing window or the menu was opened.
     var armedUntil=Date.distantPast
     var fakeArmed=true
+    // Dry-run stand-ins for the window switcher: what is "open" on the Mac, and iTerm2's answer.
+    var fakeTargets:[[String:Any]]=[
+        ["pid":4242,"name":"DryRunApp","bid":"test.dryrun.app","windows":[["title":"main.swift - VoiceBridge"],["title":"README.md","min":true]]],
+        ["pid":5001,"name":"Slack","bid":"com.tinyspeck.slackmacgap","windows":[["title":"general"]]],
+        ["pid":6001,"name":"iTerm2","bid":iTermBundleID,"windows":[["title":"claude"],["title":"logs"]]]]
+    var fakeITerm="ok"
+    var fakeITermRaw="current\tS-2\n101\t1\tS-1\tclaude: search rank\n101\t2\tS-2\tclaude: voicebridge\n101\t2\tS-3\ttail -f log\n102\t1\tS-4\tzsh\n"
+    let targetQ=DispatchQueue(label:"voicebridge.targets")
     var linkItem:NSMenuItem?
     var codeItem:NSMenuItem?
     var autoCollapseItem:NSMenuItem?
@@ -376,6 +386,20 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
 
     // ---- App lifecycle ----
     func applicationDidFinishLaunching(_ notice:Notification){
+        if launchArgs.contains("--list-targets") {
+            // Read-only check of the real window list: prints counts, never titles, changes nothing.
+            let t0=Date()
+            collectTargets(ask:false){out in
+                for case let a as [String:Any] in out["apps"] as? [Any] ?? [] {
+                    let wins=a["windows"] as? [[String:Any]] ?? []
+                    print("\(a["name"] ?? "") windows=\(wins.count) minimized=\(wins.filter{($0["min"] as? Bool)==true}.count) current=\(wins.filter{($0["cur"] as? Bool)==true}.count) front=\(a["front"] ?? false)"
+                          + ((a["iterm"] as? String).map{" iterm=\($0) sessions=\((a["sessions"] as? [Any])?.count ?? 0)"} ?? ""))
+                }
+                print("ax=\(out["ax"] ?? false) ms=\(Int(Date().timeIntervalSince(t0)*1000))")
+                exit(0)
+            }
+            return
+        }
         rotateLogIfLarge()
         defaults.set(key,forKey:pairKeyName);defaults.set(code,forKey:pairCodeName)
         lastTrusted=trusted()
@@ -980,6 +1004,156 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         }
     }
 
+    // ---- Window switcher ----
+    // Apps and windows come from NSWorkspace and the Accessibility API; iTerm2 tabs and
+    // panes come from its AppleScript interface, which needs the Automation permission.
+    let switchSkip:Set<String>=["io.github.diegoyleowu.VoiceBridge","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
+    func switchable()->[(pid:pid_t,name:String,bid:String)] {
+        NSWorkspace.shared.runningApplications.filter{$0.activationPolicy == .regular && !switchSkip.contains($0.bundleIdentifier ?? "") && !$0.isTerminated}
+            .map{($0.processIdentifier,$0.localizedName ?? "",$0.bundleIdentifier ?? "")}
+            .filter{!$0.1.isEmpty}
+    }
+    /// Standard windows of an app, in the order the Accessibility API gives them. Any thread.
+    func axWindows(_ pid:pid_t)->[(el:AXUIElement,title:String,min:Bool)] {
+        let app=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.3)
+        var value:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app,kAXWindowsAttribute as CFString,&value) == .success,let list=value as? [AXUIElement] else{return []}
+        var out=[(el:AXUIElement,title:String,min:Bool)]()
+        for w in list.prefix(40) {
+            func attr(_ name:String)->CFTypeRef? {var v:CFTypeRef?;return AXUIElementCopyAttributeValue(w,name as CFString,&v) == .success ? v:nil}
+            let title=(attr(kAXTitleAttribute) as? String) ?? ""
+            let subrole=(attr(kAXSubroleAttribute) as? String) ?? ""
+            // Panels, popovers and other helpers are not something to switch to.
+            guard subrole==kAXStandardWindowSubrole || (subrole.isEmpty && !title.isEmpty) else{continue}
+            out.append((w,title,(attr(kAXMinimizedAttribute) as? Bool) ?? false))
+        }
+        return out
+    }
+    func osascript(_ script:String,timeout:Double)->(ok:Bool,out:String,err:String) {
+        let p=Process()
+        p.executableURL=URL(fileURLWithPath:"/usr/bin/osascript")
+        p.arguments=["-e",script]
+        let out=Pipe(),err=Pipe()
+        p.standardOutput=out;p.standardError=err
+        do{try p.run()}catch{return (false,"","cannot start osascript")}
+        let killer=DispatchWorkItem{if p.isRunning {p.terminate()}}
+        DispatchQueue.global().asyncAfter(deadline:.now()+timeout,execute:killer)
+        let o=String(decoding:out.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+        let e=String(decoding:err.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+        p.waitUntilExit();killer.cancel()
+        return (p.terminationStatus==0,o,e)
+    }
+    /// iTerm2's sessions and whether we may ask for them: ok, ask (never asked), denied, or off.
+    /// Only `ask` may make macOS show its permission prompt. Background thread.
+    func iTermSessions(ask:Bool)->(state:String,sessions:[ITermSession]) {
+        if dryRun {return (fakeITerm,fakeITerm=="ok" ? parseITermSessions(fakeITermRaw):[])}
+        let target=NSAppleEventDescriptor(bundleIdentifier:iTermBundleID)
+        let status=AEDeterminePermissionToAutomateTarget(target.aeDesc,typeWildCard,typeWildCard,false)
+        if status == OSStatus(errAEEventNotPermitted) {return ("denied",[])}
+        if status == -1744 && !ask {return ("ask",[])}   // errAEEventWouldRequireUserConsent
+        if status != noErr && status != -1744 {return ("off",[])}
+        let r=osascript(iTermListScript,timeout:status==noErr ? 4:90)
+        if r.ok {return ("ok",parseITermSessions(r.out))}
+        vlog("iterm list failed: \(r.err.contains("-1743") ? "not permitted":"error")")
+        return (r.err.contains("-1743") ? "denied":"off",[])
+    }
+    func collectTargets(ask:Bool,_ done:@escaping([String:Any])->Void){
+        let f=front(),tr=trusted()
+        let apps:[(pid:pid_t,name:String,bid:String)] = dryRun
+            ? fakeTargets.map{(pid_t($0["pid"] as? Int ?? 0),$0["name"] as? String ?? "",$0["bid"] as? String ?? "")}
+            : switchable()
+        let fakes=fakeTargets,fakeWin=fakeFront.win
+        let focused = (!dryRun && tr) ? f.flatMap{self.focusedWindow($0.pid)}:nil
+        targetQ.async{
+            var list=[[String:Any]]()
+            for a in apps {
+                var item:[String:Any]=["id":encodeTarget(.app(pid:a.pid)),"name":a.name,"front":a.pid==f?.pid]
+                var wins=[[String:Any]]()
+                if dryRun {
+                    let raw=(fakes.first{($0["pid"] as? Int)==Int(a.pid)}?["windows"] as? [[String:Any]]) ?? []
+                    for (i,w) in raw.enumerated() {
+                        let title=w["title"] as? String ?? ""
+                        wins.append(["id":encodeTarget(.window(pid:a.pid,index:i,hash:titleHash(title))),"title":title,"min":(w["min"] as? Bool) ?? false,"cur":a.pid==f?.pid && fakeWin==100+i])
+                    }
+                } else if tr {
+                    for (i,w) in self.axWindows(a.pid).enumerated() {
+                        wins.append(["id":encodeTarget(.window(pid:a.pid,index:i,hash:titleHash(w.title))),"title":String(w.title.prefix(160)),"min":w.min,
+                                     "cur":focused.map{CFEqual($0,w.el)} ?? false])
+                    }
+                }
+                item["windows"]=wins
+                if a.bid==iTermBundleID {
+                    let it=self.iTermSessions(ask:ask)
+                    item["iterm"]=it.state
+                    item["sessions"]=it.sessions.map{["id":encodeTarget(.session(id:$0.id)),"name":$0.name,"win":$0.window,"tab":$0.tab,"pane":$0.pane,"panes":$0.panes,
+                                                      "cur":$0.current && a.pid==f?.pid] as [String:Any]}
+                }
+                list.append(item)
+            }
+            DispatchQueue.main.async{done(["ok":true,"apps":list,"ax":tr])}
+        }
+    }
+    /// Brings an app, one of its windows, or an iTerm2 session to the front.
+    /// Calls back on the main queue with a result code, the app name and a log note without titles.
+    func switchTo(_ target:SwitchTarget,_ done:@escaping(String,String,String)->Void){
+        let apps:[(pid:pid_t,name:String,bid:String)] = dryRun
+            ? fakeTargets.map{(pid_t($0["pid"] as? Int ?? 0),$0["name"] as? String ?? "",$0["bid"] as? String ?? "")}
+            : switchable()
+        let tr=trusted()
+        func finish(_ code:String,_ name:String,_ note:String){
+            vlog("switch \(note) app=\(name) -> \(code)")
+            DispatchQueue.main.async{done(code,name,note)}
+        }
+        func activate(_ pid:pid_t){
+            if dryRun {return}
+            NSRunningApplication(processIdentifier:pid)?.activate(options:[.activateIgnoringOtherApps])
+            if tr {AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid),kAXFrontmostAttribute as CFString,kCFBooleanTrue)}
+        }
+        switch target {
+        case let .app(pid):
+            guard let a=apps.first(where:{$0.pid==pid}) else{finish("switch_gone","","kind=app");return}
+            if dryRun {fakeFront=Front(pid:pid,name:a.name,bid:a.bid,win:fakeFront.pid==pid ? fakeFront.win:1)}
+            activate(pid)
+            finish("switched",a.name,"kind=app")
+        case let .window(pid,index,hash):
+            guard let a=apps.first(where:{$0.pid==pid}) else{finish("switch_gone","","kind=window id=#\(hash)");return}
+            if dryRun {
+                let titles=((fakeTargets.first{($0["pid"] as? Int)==Int(pid)}?["windows"] as? [[String:Any]]) ?? []).map{$0["title"] as? String ?? ""}
+                guard let at=pickWindow(index:index,hash:hash,titles:titles) else{finish("switch_stale",a.name,"kind=window id=#\(hash)");return}
+                fakeFront=Front(pid:pid,name:a.name,bid:a.bid,win:100+at)
+                finish("switched",a.name,"kind=window id=#\(hash) index=\(at)");return
+            }
+            guard tr else{finish("switch_no_ax",a.name,"kind=window id=#\(hash)");return}
+            targetQ.async{
+                let wins=self.axWindows(pid)
+                guard let at=pickWindow(index:index,hash:hash,titles:wins.map{$0.title}) else{finish("switch_stale",a.name,"kind=window id=#\(hash)");return}
+                let w=wins[at]
+                if w.min {AXUIElementSetAttributeValue(w.el,kAXMinimizedAttribute as CFString,kCFBooleanFalse)}
+                AXUIElementPerformAction(w.el,kAXRaiseAction as CFString)
+                AXUIElementSetAttributeValue(w.el,kAXMainAttribute as CFString,kCFBooleanTrue)
+                DispatchQueue.main.async{
+                    activate(pid)
+                    finish("switched",a.name,"kind=window id=#\(hash) index=\(at) unminimized=\(w.min)")
+                }
+            }
+        case let .session(id):
+            guard let a=apps.first(where:{$0.bid==iTermBundleID}),let script=iTermSelectScript(sessionID:id) else{finish("switch_gone","iTerm2","kind=session id=#\(titleHash(id))");return}
+            if dryRun {
+                guard fakeITerm=="ok" else{finish("switch_denied",a.name,"kind=session id=#\(titleHash(id))");return}
+                guard parseITermSessions(fakeITermRaw).contains(where:{$0.id==id}) else{finish("switch_stale",a.name,"kind=session id=#\(titleHash(id))");return}
+                fakeITermRaw=fakeITermRaw.replacingOccurrences(of:"current\t[^\n]*",with:"current\t\(id)",options:.regularExpression)
+                fakeFront=Front(pid:a.pid,name:a.name,bid:a.bid,win:Int(titleHash(id),radix:16) ?? 7)
+                finish("switched",a.name,"kind=session id=#\(titleHash(id))");return
+            }
+            targetQ.async{
+                let r=self.osascript(script,timeout:5)
+                let code = r.ok ? (r.out.contains("ok") ? "switched":"switch_stale"):(r.err.contains("-1743") ? "switch_denied":"switch_gone")
+                finish(code,a.name,"kind=session id=#\(titleHash(id))")
+            }
+        }
+    }
+
     // ---- Actions (shared by WebSocket and HTTP) ----
     func handle(_ m:[String:Any],_ reply:@escaping Reply){
         let action=(m["a"] as? String) ?? (m["action"] as? String) ?? ""
@@ -1031,10 +1205,16 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             if let w=m["win"] as? Int {fakeFront.win=w}
             if let tr=m["trusted"] as? Bool {fakeTrusted=tr}
             if let armed=m["armed"] as? Bool {fakeArmed=armed}
+            if let list=m["targets"] as? [[String:Any]] {fakeTargets=list}
+            if let state=m["iterm"] as? String {fakeITerm=state}
+            if let raw=m["itermRaw"] as? String {fakeITermRaw=raw}
             if (m["reset"] as? Bool)==true {resetPairing()}
             environmentChanged()
             reply(["ok":true,"st":state(),"field":dryField])
-        case "paste","edit","enter","new":
+        case "targets":
+            // What the phone can switch to. Titles go to the paired phone only, never into the log.
+            collectTargets(ask:(m["ask"] as? Bool)==true){out in reply(out)}
+        case "paste","edit","enter","new","switch":
             guard let id=m["id"] as? String,!id.isEmpty,id.count<100 else{reply(["code":"invalid"]);return}
             if let saved=recent[id] {vlog("\(action) id=\(id) duplicate -> saved reply");reply(saved);return}
             if inflight[id] != nil {inflight[id]!.append(reply);return}
@@ -1066,6 +1246,17 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         case "new":
             closeSession("manual")
             finish(["ok":true,"code":"session_closed"])
+        case "switch":
+            guard let target=decodeTarget(m["target"] as? String ?? "") else{finish(["code":"invalid"]);return}
+            switchTo(target){code,name,note in
+                // The frontmost app or window just changed: close the entry that belonged to the old one.
+                DispatchQueue.main.asyncAfter(deadline:.now()+(dryRun ? 0:0.35)){
+                    self.environmentChanged()
+                    var out:[String:Any]=["code":code,"arg":name,"hist":self.ended]
+                    if code=="switched" {out["ok"]=true}
+                    finish(out,note)
+                }
+            }
         case "paste":
             guard let raw=m["text"] as? String,!raw.isEmpty,raw.utf8.count<=48000 else{finish(["code":"split_text"]);return}
             let text=normalizeNewlines(raw)
