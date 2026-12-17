@@ -21,7 +21,8 @@ ol{margin:14px 0 0;padding-left:22px;color:var(--ink2);font-size:14.5px;line-hei
 ol li+li{margin-top:6px}
 ol small{display:block;color:var(--faint);font-size:12.5px;line-height:1.5}
 .big{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;border-radius:16px;font:600 16.5px var(--sans);text-decoration:none;margin-top:12px;border:1px solid transparent;cursor:pointer}
-.primary{background:var(--accent);color:var(--on-accent);margin-top:20px}
+.primary{background:var(--accent);color:var(--on-accent)}
+#download{margin-top:20px}
 .secondary{background:transparent;color:var(--ink2);border-color:var(--line)}
 #state{min-height:21px;margin:14px 2px 0;font-size:13.5px;color:var(--muted)}
 #state.ok{color:var(--ok)}
@@ -46,19 +47,19 @@ ol small{display:block;color:var(--faint);font-size:12.5px;line-height:1.5}
 <p class="why" id="why" data-i="why" hidden></p>
 </main>
 <script>
-// Setup page, served over plain http. It forwards to the https page as soon as
-// this phone trusts the computer's certificate, and explains how to get there.
+// Optional https setup, reached from Settings in the app (plain http stays the default).
+// It explains how to install the computer's certificate and tells whether this phone trusts it yet.
 const L={
-zh:{title:'开启安全连接',lead:'安装一次证书，之后页面可以保持屏幕常亮，也能添加到主屏幕。',
+zh:{title:'启用 https',lead:'安装一次证书，之后页面可以保持屏幕常亮，也能添加到主屏幕。',
  a1:'点下面的下载证书，文件会存到手机的下载目录',a2:'打开手机设置，依次进入：安全 > 加密与凭据 > 安装证书 > CA 证书，选刚下载的 VoiceBridge-CA.crt',a2s:'不同品牌的路径略有不同，可以在设置里直接搜“证书”',a3:'回到这个页面，点打开 VoiceBridge',
  i1:'用 Safari 打开本页，点下载证书，并允许下载描述文件',i2:'打开设置，点已下载描述文件，安装',i3:'再进入：设置 > 通用 > 关于本机 > 证书信任设置，打开 VoiceBridge 的开关',
  download:'下载证书',open:'打开 VoiceBridge',checking:'正在检查安全连接',trusted:'这台手机已经信任证书',untrusted:'这台手机还没有信任证书',forwarding:'正在打开',
- plainLead:'不想安装？',plain:'用普通连接继续',why:'证书由你的电脑生成，私钥只保存在电脑上，并且只对局域网地址有效，不能用来冒充其他网站。',noTLS:'这台电脑没能启用安全连接，正在用普通连接打开'},
-en:{title:'Turn on the secure connection',lead:'Install the certificate once. After that the page can keep the screen awake and be added to the Home screen.',
+ plainLead:'不需要这些？',plain:'回到普通连接',why:'证书由你的电脑生成，私钥只保存在电脑上，并且只对局域网地址有效，不能用来冒充其他网站。',noTLS:'这台电脑没能启用 https（需要 macOS 15 或更新），请继续用普通连接'},
+en:{title:'Turn on https',lead:'Install the certificate once. After that the page can keep the screen awake and be added to the Home screen.',
  a1:'Tap Download certificate below; the file goes to your Downloads folder',a2:'Open Settings and go to Security > Encryption & credentials > Install a certificate > CA certificate, then pick VoiceBridge-CA.crt',a2s:'The path differs between brands; searching Settings for "certificate" finds it',a3:'Come back to this page and tap Open VoiceBridge',
  i1:'Open this page in Safari, tap Download certificate and allow the profile download',i2:'Open Settings, tap Profile Downloaded and install it',i3:'Then go to Settings > General > About > Certificate Trust Settings and switch VoiceBridge on',
  download:'Download certificate',open:'Open VoiceBridge',checking:'Checking the secure connection',trusted:'This phone already trusts the certificate',untrusted:'This phone does not trust the certificate yet',forwarding:'Opening',
- plainLead:'Rather not install it?',plain:'Continue with the plain connection',why:'The certificate is made by your computer. Its private key stays on the computer, and it is only valid for local network addresses, so it cannot be used to impersonate other sites.',noTLS:'This computer could not turn on the secure connection; opening the plain one'}
+ plainLead:'No need for these?',plain:'Back to the plain connection',why:'The certificate is made by your computer. Its private key stays on the computer, and it is only valid for local network addresses, so it cannot be used to impersonate other sites.',noTLS:'This computer could not turn on https (it needs macOS 15 or later); keep using the plain connection'}
 };
 const get=k=>{try{return localStorage.getItem(k)||''}catch{return ''}},put=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 const lang=L[get('lang')]?get('lang'):String(navigator.language||'en').toLowerCase().startsWith('zh')?'zh':'en',S=L[lang];
@@ -68,10 +69,9 @@ for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i
 // The pairing key arrives in the hash (QR code) or is already stored from an earlier visit.
 let key=location.hash.slice(1)||get('key');
 if(location.hash){put('key',key);history.replaceState(null,'',location.pathname+location.search)}
-const TLS='__TLS__'==='1',setup=/[?&]setup/.test(location.search);
+const TLS='__TLS__'==='1';
 const secure='https://'+location.hostname+':'+((+location.port||80)+2)+'/';
 const withKey=u=>u+(key?'#'+key:'');
-const go=u=>location.replace(withKey(u));
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
 function pickOS(os){
  el('android').hidden=os!=='android';el('ios').hidden=os!=='ios';
@@ -82,8 +82,7 @@ function pickOS(os){
 el('os').onclick=e=>{const b=e.target.closest('[data-os]');if(b)pickOS(b.dataset.os)};
 pickOS(ios?'ios':'android');
 el('open').href=withKey(secure);
-el('plain').href=withKey('/app');
-el('plain').onclick=()=>put('plain','1');
+el('plain').href=withKey('/?plain=1');
 function show(){el('card').hidden=false;el('plainRow').hidden=false;el('why').hidden=false}
 // A request to the https port only succeeds when the browser accepts the certificate.
 async function trusted(){
@@ -91,20 +90,17 @@ async function trusted(){
  try{return (await fetch(secure+'ping',{cache:'no-store',signal:c.signal})).ok}catch{return false}finally{clearTimeout(timer)}
 }
 let checking=false;
-async function check(first){
+async function check(){
  if(checking)return;checking=true;
- if(!TLS){el('state').textContent=S.noTLS;go('/app');return}
- if(!first)el('state').textContent=S.checking;
+ if(!TLS){show();for(const id of['download','open','os','android','ios'])el(id).hidden=true;el('state').textContent=S.noTLS;return}
+ show();el('state').textContent=S.checking;
  const ok=await trusted();checking=false;
- el('state').className=ok?'ok':'';
- if(ok&&!setup){el('state').textContent=S.forwarding;go(secure);return}
- // Someone who chose the plain connection before is not asked again on every visit.
- if(!ok&&first&&!setup&&get('plain')==='1'){go('/app');return}
- show();el('state').textContent=ok?S.trusted:S.untrusted;
+ el('state').className=ok?'ok':'';el('state').textContent=ok?S.trusted:S.untrusted;
+ // From now on the plain address hands this phone over to https by itself.
+ el('open').onclick=ok?()=>put('preferHttps','1'):null;
+ el('open').className='big '+(ok?'primary':'secondary');el('download').className='big '+(ok?'secondary':'primary');
 }
-check(true);
-// A key handed over while the page is already open (same address, new hash) needs a fresh start.
-window.addEventListener('hashchange',()=>location.reload());
+check();
 // Coming back from Settings after installing the certificate: look again.
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)check(false)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 </script></body></html>
