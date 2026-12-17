@@ -3,116 +3,193 @@
 <meta name="theme-color" content="#F5F4EE" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1F1E1D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark"><link rel="icon" href="/mic.png" sizes="512x512" type="image/png"><link rel="apple-touch-icon" href="/mic.png"><title>VoiceBridge</title>
 <style>
-:root{--bg:#F5F4EE;--surface:#FDFCFA;--sunken:#EFEDE4;--ink:#1F1E1D;--ink2:#3D3929;--muted:#73726C;--faint:#A19E94;--line:#E4E1D6;--accent:#C96442;--accent-hi:#D97757;--accent-soft:#F4E4DB;--on-accent:#FFFDF9;--ok:#5F8B5A;--wait:#C08A2E;--shadow:0 1px 2px rgba(61,57,41,.04),0 8px 28px rgba(61,57,41,.07);
+:root{--bg:#F5F4EE;--surface:#FDFCFA;--sunken:#EFEDE4;--ink:#1F1E1D;--ink2:#3D3929;--muted:#73726C;--faint:#A19E94;--line:#E4E1D6;--accent:#C96442;--accent-hi:#D97757;--accent-soft:#F4E4DB;--on-accent:#FFFDF9;--ok:#5F8B5A;--ok-soft:#E6EEDF;--wait:#C08A2E;--scrim:rgba(31,30,29,.38);--shadow:0 1px 2px rgba(61,57,41,.04),0 8px 28px rgba(61,57,41,.07);
 --serif:ui-serif,"New York","Iowan Old Style","Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;--sans:system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#1F1E1D;--surface:#2A2927;--sunken:#262523;--ink:#F5F4EE;--ink2:#DEDBD0;--muted:#A6A39A;--faint:#7C7A72;--line:#3D3C38;--accent:#D97757;--accent-hi:#E08A6D;--accent-soft:#43302A;--on-accent:#1F1E1D;--ok:#8DB588;--wait:#D4A650;--shadow:0 1px 2px rgba(0,0,0,.2),0 10px 30px rgba(0,0,0,.28)}}
+@media(prefers-color-scheme:dark){:root{--bg:#1F1E1D;--surface:#2A2927;--sunken:#242321;--ink:#F5F4EE;--ink2:#DEDBD0;--muted:#A6A39A;--faint:#7C7A72;--line:#3D3C38;--accent:#D97757;--accent-hi:#E08A6D;--accent-soft:#43302A;--on-accent:#1F1E1D;--ok:#8DB588;--ok-soft:#2C3529;--wait:#D4A650;--scrim:rgba(0,0,0,.55);--shadow:0 1px 2px rgba(0,0,0,.2),0 10px 30px rgba(0,0,0,.28)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans)}
-main{max-width:580px;margin:auto;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 2px 16px}
-h1{font:600 25px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;align-items:center;gap:10px}
-.logo{width:30px;height:30px;display:block;flex:none}
-h2{font:600 18px/1.3 var(--serif);margin:0;color:var(--ink)}
-.pill{display:inline-flex;align-items:center;gap:8px;max-width:56%;padding:7px 13px 7px 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:13px;line-height:1.2;color:var(--ink2)}
+button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button:disabled{opacity:.42;cursor:default}
+textarea{display:block;resize:none;width:100%;font:inherit;font-size:18px;line-height:1.6;color:inherit;outline:none;border:none;background:transparent;padding:0;margin:0}
+textarea::placeholder{color:var(--faint)}
+[hidden]{display:none!important}
+main{max-width:580px;margin:auto;padding:0 max(16px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+
+/* 1. Status bar: who we are, where text goes, settings */
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;margin:0 -4px;padding:max(12px,env(safe-area-inset-top)) 4px 12px;background:var(--bg)}
+h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;align-items:center;gap:9px;flex:1;min-width:0}
+.logo{width:28px;height:28px;display:block;flex:none}
+.pill{display:inline-flex;align-items:center;gap:8px;max-width:46%;height:36px;padding:0 13px 0 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:13px;color:var(--ink2)}
 .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pill i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint);transition:background .3s}
 .pill.ok i{background:var(--ok)}
 .pill.wait i{background:var(--wait);animation:pulse 1.4s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
+.icon{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:var(--surface)}
+.icon:active{background:var(--sunken)}
+.icon svg{width:19px;height:19px}
+
+/* 2. Composer: the input, its small tools, and the two actions, as one block */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);transition:border-color .2s}
 .card:focus-within{border-color:var(--accent-hi)}
-textarea{display:block;resize:none;width:100%;font:inherit;font-size:18px;line-height:1.6;color:inherit;outline:none;border:none;background:transparent;padding:0;margin:0}
-textarea::placeholder{color:var(--faint)}
-.composer{padding:18px 18px 6px}
-#draft{min-height:104px;max-height:34dvh}
-.tools{display:flex;align-items:center;gap:2px;margin-top:8px;border-top:1px solid var(--line);padding-top:2px}
-.tools small{flex:1;color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums}
-button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-button:disabled{opacity:.42;cursor:default}
-.text{color:var(--muted);font-size:14px;min-height:44px;padding:0 10px;border-radius:12px}
-.text:active:not(:disabled){background:var(--sunken)}
-.actions{display:flex;gap:10px;margin:14px 0 10px}
-.big{min-height:56px;border-radius:18px;font-weight:600;font-size:17px;padding:0 14px;transition:transform .08s,background .15s}
+.composer{padding:16px 16px 14px}
+#draft{min-height:112px;max-height:34dvh;padding:2px 2px 0}
+.tools{display:flex;align-items:center;gap:6px;margin:10px 0 12px}
+.tools small{flex:1;color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums;padding-left:2px}
+.chip{height:34px;padding:0 13px;border-radius:999px;background:var(--sunken);color:var(--muted);font-size:13px}
+.chip:active:not(:disabled){background:var(--line)}
+.actions{display:grid;grid-template-columns:1.7fr 1fr;gap:10px}
+.big{min-height:56px;border-radius:16px;font-weight:600;font-size:17px;padding:0 12px;transition:transform .08s,background .15s}
 .big:active:not(:disabled){transform:scale(.985)}
-#paste{flex:1.7;background:var(--accent);color:var(--on-accent);box-shadow:0 6px 18px rgba(201,100,66,.26)}
+#paste{background:var(--accent);color:var(--on-accent);box-shadow:0 6px 18px rgba(201,100,66,.24)}
 #paste:active:not(:disabled){background:var(--accent-hi)}
 #paste:disabled{box-shadow:none}
-#send{flex:1;background:var(--surface);color:var(--ink2);border:1px solid var(--line)}
-#msg{min-height:22px;margin:0 4px;color:var(--muted);font-size:14px;line-height:1.5}
+#send{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+#msg{min-height:21px;margin:10px 6px 0;color:var(--muted);font-size:13.5px;line-height:1.5}
 #msg.good{color:var(--ok)}#msg.note{color:var(--wait)}
+
+/* 3. What is on the computer: live entry first, ended entries below */
 .sec{margin-top:26px}
-.sec-head{display:flex;align-items:center;gap:10px;margin:0 4px 10px}
-.sec-head .grow{flex:1}
-.tag{font-size:12px;line-height:1;padding:5px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis}
-.tag.dim{background:var(--sunken);color:var(--muted)}
-.live{padding:16px 18px 8px}
+.sec-head{display:flex;align-items:center;gap:10px;margin:0 6px 10px}
+h2{font:600 18px/1.3 var(--serif);margin:0;flex:1}
+.link{color:var(--muted);font-size:13px;min-height:36px;padding:0 6px;border-radius:10px}
+.link:active{background:var(--sunken)}
+.entry{padding:12px 16px 4px;margin-top:10px}
+.entry .meta{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--faint);margin-bottom:8px;min-height:26px}
+.entry .meta .app{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entry .meta .grow{flex:1}
+.badge{display:inline-flex;align-items:center;gap:6px;flex:none;height:24px;padding:0 10px;border-radius:999px;font-size:12px;background:var(--sunken);color:var(--muted)}
+.badge.live{background:var(--ok-soft);color:var(--ok)}
+.badge.live:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 #sess{font-size:17px;max-height:46dvh;min-height:28px}
-.foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;border-top:1px solid var(--line);min-height:40px}
-.foot small{color:var(--faint);font-size:13px}
-#pending{margin:12px 0 0;padding:0;list-style:none}
-#pending li{display:flex;gap:8px;align-items:baseline;padding:10px 14px;margin-top:6px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:15px}
-#pending li b{flex:none;font-weight:500;font-size:12px;color:var(--wait)}
+.entry .foot{display:flex;align-items:center;gap:4px;margin-top:8px;border-top:1px solid var(--line);min-height:42px}
+.entry .foot small{flex:1;color:var(--faint);font-size:12.5px}
+.entry.ended{background:transparent;box-shadow:none}
+.entry.ended .body{color:var(--muted);font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;max-height:6.4em;overflow:hidden}
+.entry.ended.open .body{max-height:none}
+#pending{margin:0;padding:0;list-style:none}
+#pending li{display:flex;gap:10px;align-items:center;padding:10px 16px;margin-top:10px;border:1px dashed var(--line);border-radius:18px;color:var(--muted);font-size:15px}
 #pending li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.old{padding:14px 16px 6px;margin-top:10px;background:transparent;box-shadow:none}
-.old .meta{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12px;margin-bottom:8px}
-.old .meta .grow{flex:1}
-.old .body{color:var(--muted);font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;max-height:7.9em;overflow:hidden}
-.old.open .body{max-height:none}
-.old .row{display:flex;justify-content:flex-end;gap:2px;margin-top:4px}
-footer{margin-top:30px;padding:0 4px;color:var(--faint);font-size:13px;line-height:1.6}
-footer p{margin:0 0 14px;color:var(--muted)}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--sunken);border:1px solid var(--line)}
-.seg button{min-height:32px;padding:0 12px;border-radius:9px;font-size:13px;color:var(--muted)}
-.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
-[hidden]{display:none!important}
-@media(max-height:520px){header{padding-bottom:8px}h1{font-size:21px}#draft{min-height:66px}.actions{margin:8px 0 6px}.big{min-height:48px}.sec{margin-top:14px}}
+.badge.queued{background:transparent;border:1px solid var(--line);color:var(--wait)}
+.empty{margin:10px 0 0;padding:18px 18px;border:1px dashed var(--line);border-radius:22px;color:var(--muted);font-size:14px;line-height:1.65}
+
+/* 4. Settings sheet: everything that is rarely touched */
+.scrim{position:fixed;inset:0;z-index:20;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:580px;max-height:88dvh;overflow:auto;background:var(--bg);border-radius:26px 26px 0 0;padding:10px max(18px,env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));box-shadow:0 -10px 40px rgba(0,0,0,.18)}
+.grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+.sheet-head{display:flex;align-items:center;margin-bottom:4px}
+.sheet-head h2{font-size:21px}
+.done{color:var(--accent);font-weight:600;min-height:40px;padding:0 6px}
+h3{font:500 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--faint);margin:20px 8px 8px}
+.group{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.item{display:flex;align-items:center;gap:12px;min-height:54px;padding:10px 16px}
+.item+.item{border-top:1px solid var(--line)}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block;font-weight:500;font-size:15.5px}
+.item .t small{display:block;color:var(--muted);font-size:12.5px;line-height:1.45;margin-top:2px}
+.item .v{color:var(--muted);font-size:14px;text-align:right;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item.stack{display:block}
+.item.stack .seg{margin-top:10px;display:flex}
+.item.stack .seg button{flex:1}
+.switch{flex:none;width:50px;height:30px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
+.switch:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}
+.switch[aria-checked=true]{background:var(--accent)}
+.switch[aria-checked=true]:after{transform:translateX(20px)}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--sunken)}
+.seg button{min-height:34px;padding:0 13px;border-radius:9px;font-size:13.5px;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.btn{flex:none;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:13.5px;color:var(--ink2);background:var(--surface)}
+.btn:active{background:var(--sunken)}
+#diagList{margin:0;padding:0 16px 12px;list-style:none;font:12px/1.7 ui-monospace,Menlo,monospace;color:var(--muted)}
+@media(max-height:520px){#draft{min-height:60px}.tools{margin:6px 0 8px}.big{min-height:48px}.sec{margin-top:16px}}
 </style></head>
 <body><main>
-<header><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1><div id="conn" class="pill wait" role="status"><i></i><span id="connText"></span></div></header>
-<section class="card composer"><textarea id="draft" dir="auto" rows="3" data-ph="placeholder" autocapitalize="off"></textarea>
-<div class="tools"><small id="count"></small><button class="text" id="undo" data-i="undo"></button><button class="text" id="clear" data-i="clear"></button><button class="text" id="newline" data-i="newline"></button></div></section>
+<header class="bar"><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1>
+<div id="conn" class="pill wait" role="status"><i></i><span id="connText"></span></div>
+<button class="icon" id="openSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button></header>
+
+<section class="card composer" id="composer">
+<textarea id="draft" dir="auto" rows="3" autocapitalize="off"></textarea>
+<div class="tools"><small id="count"></small><button class="chip" id="undo" data-i="undo"></button><button class="chip" id="clear" data-i="clear"></button><button class="chip" id="newline" data-i="newline"></button></div>
 <div class="actions"><button class="big" id="paste" data-i="paste" disabled></button><button class="big" id="send" data-i="send" disabled></button></div>
+</section>
 <p id="msg" role="status"></p>
+
+<section class="sec" id="sentSec">
+<div class="sec-head"><h2 data-i="sentTitle"></h2><button class="link" id="clearHist" data-i="clearHist" hidden></button></div>
 <ul id="pending" hidden></ul>
-<section class="sec" id="liveSec" hidden>
-<div class="sec-head"><h2 data-i="liveTitle"></h2><span class="tag" id="liveTag"></span><span class="grow"></span><button class="text" id="endSession" data-i="endSession"></button></div>
-<div class="card live"><textarea id="sess" dir="auto" rows="1" autocapitalize="off"></textarea><div class="foot"><small id="sync"></small><small id="liveCount"></small></div></div>
-</section>
-<section class="sec" id="histSec" hidden>
-<div class="sec-head"><h2 data-i="histTitle"></h2><span class="grow"></span><button class="text" id="clearHist" data-i="clearHist"></button></div>
+<div class="card entry" id="liveCard" hidden>
+<div class="meta"><span class="badge live" data-i="liveBadge"></span><span class="app" id="liveApp"></span></div>
+<textarea id="sess" dir="auto" rows="1" autocapitalize="off"></textarea>
+<div class="foot"><small id="sync"></small><button class="link" id="endSession" data-i="endSession"></button></div>
+</div>
 <div id="hist"></div>
+<p class="empty" id="empty" data-i="hint" hidden></p>
 </section>
-<footer><p data-i="hint"></p><div class="bar"><div class="seg" id="lang"><button data-lang="zh">中文</button><button data-lang="en">English</button></div><small id="ver"></small></div></footer>
 </main>
+
+<div class="scrim" id="settings" hidden><div class="sheet" role="dialog" aria-modal="true">
+<div class="grab"></div>
+<div class="sheet-head"><h2 data-i="settings"></h2><button class="done" id="closeSettings" data-i="done"></button></div>
+<h3 data-i="gInput"></h3>
+<div class="group">
+<div class="item"><div class="t"><b data-i="autoSend"></b><small data-i="autoSendSub"></small></div><button class="switch" id="autoSwitch" role="switch"></button></div>
+<div class="item stack" id="delayItem"><div class="t"><b data-i="delay"></b></div><div class="seg" id="delaySeg"><button data-ms="500">0.5</button><button data-ms="800">0.8</button><button data-ms="1200">1.2</button><button data-ms="2000">2</button></div></div>
+</div>
+<h3 data-i="gConn"></h3>
+<div class="group">
+<div class="item"><div class="t"><b data-i="connState"></b></div><span class="v" id="setConn"></span></div>
+<div class="item"><div class="t"><b data-i="target"></b></div><span class="v" id="setTarget"></span></div>
+<div class="item"><div class="t"><b data-i="reconnectTitle"></b><small data-i="reconnectSub"></small></div><button class="btn" id="reconnect" data-i="reconnectNow"></button></div>
+<div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div></div>
+</div>
+<h3 data-i="gGeneral"></h3>
+<div class="group">
+<div class="item"><div class="t"><b data-i="language"></b></div><div class="seg" id="lang"><button data-lang="zh">中文</button><button data-lang="en">English</button></div></div>
+<div class="item"><div class="t"><b data-i="version"></b></div><span class="v" id="ver"></span></div>
+</div>
+<h3 data-i="gDiag"></h3>
+<div class="group">
+<div class="item"><div class="t"><b data-i="diagTitle"></b><small id="diagSub"></small></div><button class="btn" id="copyDiag" data-i="copy"></button></div>
+<ul id="diagList"></ul>
+</div>
+</div></div>
 <script>
 // ---- Strings (zh and en; every other phone language falls back to en) -----------
 const L={
 zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤销',clear:'清空',newline:'换行',paste:'输入到电脑',send:'发送 (回车)',
- hint:'先点选电脑上的目标输入框。说完停顿一下会自动输入到电脑；输入后的文字可以在下方直接修改，电脑会同步更新。',
+ hint:'这里会显示已经输入到电脑的文字。先点选电脑上的目标输入框，再在上面说话；输入后的文字可以在这里直接修改，电脑同步更新。',
  connecting:'连接中',reconnecting:'重连中',offline:'未连接',connected:'已连接',needScan:'未配对',unit:' 字',
  scan:'请扫描电脑上的配对码',rescan:'配对已失效，请重新扫描电脑上的配对码',
  retrying:'连接不稳，正在重连。可以继续说，恢复后会自动送达。',
  sameWifi:'连不上电脑。请确认手机和电脑在同一个 Wi-Fi，并且电脑上的 VoiceBridge 在运行。',
- liveTitle:'电脑上的文字',editable:'可编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
- histTitle:'历史',clearHist:'清空',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',more:'展开',
- r_switched:'窗口已切换',r_window:'窗口已切换',r_entered:'已发送',r_manual:'已结束',r_idle:'已超时',r_restart:'已结束',r_copied:'仅复制',ended:'已结束',
+ sentTitle:'已输入到电脑',liveBadge:'正在编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
+ clearHist:'清空历史',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',
+ r_switched:'已结束 · 窗口已切换',r_window:'已结束 · 窗口已切换',r_entered:'已结束 · 已发送',r_manual:'已结束',r_idle:'已结束 · 超时',r_restart:'已结束',r_copied:'仅复制到电脑',ended:'已结束',
  waiting:'待送达',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车没有送达，已取消。',
+ settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
+ autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
+ connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对，再用手机扫码',reconnectTitle:'重新连接',reconnectSub:'连接卡住时，手动重连一次',reconnectNow:'重连',
+ language:'语言',version:'版本',diagTitle:'连接记录',diagSub:'本次重连 {n} 次，待上传 {m} 条',viaWs:'长连接',viaHttp:'备用通道',none:'无',
  will_paste:'将输入到 {arg}',no_autopaste:'当前窗口不支持自动粘贴，文字会复制到电脑，请在电脑上按 Command+V',no_ax:'电脑未开启辅助功能，文字会复制到电脑，请在电脑上按 Command+V',
  pasted:'已输入到 {arg}',copied:'已复制到电脑，请在电脑上按 Command+V',edited:'修改已同步到 {arg}',enter_pressed:'已按回车',session_closed:'已结束本段，之后的文字另起一段',
  expired:'没有可发送的文字，或窗口已切换',closed:'这段文字已结束，修改不会再同步到电脑',conflict:'电脑上的文字有变化，已重新同步',interrupted:'电脑切换了窗口，操作已中止',
  split_text:'文字太长，请分段输入',clipboard_busy:'剪贴板忙，请重试',invalid:'请求无效',bad_action:'无效操作'},
 en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',undo:'Undo',clear:'Clear',newline:'New line',paste:'Type on computer',send:'Send (Enter)',
- hint:'Click the target input box on your computer first. Pause after speaking and the text is typed there; you can then fix it below and the computer follows.',
+ hint:'Text typed on your computer shows up here. Click the target input box on the computer, then talk above; afterwards you can fix the text here and the computer follows.',
  connecting:'Connecting',reconnecting:'Reconnecting',offline:'Not connected',connected:'Connected',needScan:'Not paired',unit:' chars',
  scan:'Scan the pairing QR code on your computer',rescan:'Pairing expired. Scan the QR code on your computer again.',
  retrying:'Connection is unstable, reconnecting. Keep talking; your text will be delivered when it is back.',
  sameWifi:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi and VoiceBridge is running.',
- liveTitle:'On your computer',editable:'editable',endSession:'End',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
- histTitle:'History',clearHist:'Clear',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',more:'More',
- r_switched:'Window changed',r_window:'Window changed',r_entered:'Sent',r_manual:'Ended',r_idle:'Timed out',r_restart:'Ended',r_copied:'Copied only',ended:'Ended',
+ sentTitle:'On your computer',liveBadge:'Editing',endSession:'End entry',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
+ clearHist:'Clear history',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',
+ r_switched:'Ended · window changed',r_window:'Ended · window changed',r_entered:'Ended · sent',r_manual:'Ended',r_idle:'Ended · timed out',r_restart:'Ended',r_copied:'Copied only',ended:'Ended',
  waiting:'Queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter was not delivered and has been cancelled.',
+ settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
+ autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
+ connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar, choose Pair phone, then scan',reconnectTitle:'Reconnect',reconnectSub:'Use this if the connection seems stuck',reconnectNow:'Reconnect',
+ language:'Language',version:'Version',diagTitle:'Connection log',diagSub:'{n} reconnects this visit, {m} to upload',viaWs:'live channel',viaHttp:'fallback channel',none:'none',
  will_paste:'Will type into {arg}',no_autopaste:'This window cannot auto-paste; text is copied to the computer, press Command+V there',no_ax:'Accessibility is off on the computer; text is copied, press Command+V there',
  pasted:'Typed into {arg}',copied:'Copied to the computer, press Command+V there',edited:'Edit synced to {arg}',enter_pressed:'Enter pressed',session_closed:'Ended. New text starts a new entry.',
  expired:'Nothing to send, or the window changed',closed:'This entry has ended; edits no longer reach the computer',conflict:'The text on the computer changed; synced again',interrupted:'The computer switched windows; stopped',
@@ -130,6 +207,9 @@ const el=id=>document.getElementById(id);
 const box=el('draft'),sessBox=el('sess'),msg=el('msg');
 const PAGE_TAG='__PAGE_TAG__',APP_VERSION='__APP_VERSION__';
 const fmt=(t,r)=>(t||'').replace('{arg}',(r&&r.arg)||'');
+// Settings kept on the phone.
+let autoOn=LS.get('auto',true),autoDelay=LS.get('autoDelay',800);
+if(![500,800,1200,2000].includes(autoDelay))autoDelay=800;
 
 // ---- Pairing key ----------------------------------------------------------------
 let key=location.hash.slice(1)||raw('key');
@@ -155,7 +235,7 @@ let rtts=[],lastSummary=Date.now(),lastProbe=performance.now(),probes=0,probeMax
 
 // Diagnostics: failures are buffered (and survive a reload), then uploaded to the
 // computer's log on the next successful contact.
-let diag=LS.get('diag',[]),repeats={};
+let diag=LS.get('diag',[]),repeats={},seen=LS.get('diagSeen',[]);
 function note(k,extra){
  // During one outage the same connect failure repeats every second: keep the first three, count the rest.
  if(k==='ws_connect_fail'||k==='ws_connect_timeout'||k==='http_fail'){repeats[k]=(repeats[k]||0)+1;if(repeats[k]>3)return}
@@ -163,6 +243,7 @@ function note(k,extra){
   onl:navigator.onLine?1:0,net:(navigator.connection&&navigator.connection.effectiveType)||'',link:link||'none',q:Q.length,...extra});
  if(diag.length>300)diag.splice(0,diag.length-300);
  LS.set('diag',diag);
+ if(k!=='summary'){seen.push(diag[diag.length-1]);if(seen.length>40)seen.splice(0,seen.length-40);LS.set('diagSeen',seen)}
 }
 function uploadDiag(){
  if(!diag.length||!link)return;
@@ -262,7 +343,7 @@ function ping(timeout=4000){
   lastRtt=Math.round(performance.now()-t0);rtts.push(lastRtt);httpFails=0;lastOkWall=Date.now();
   if(lastRtt>1000)note('ping_slow',{ms:lastRtt});
   if(r.st)applyState(r.st);
-  el('ver').textContent='v'+APP_VERSION+' · '+lastRtt+' ms';
+  if(!el('settings').hidden)renderSettings();
  }).catch(e=>{
   if(via==='ws'){if(e.message==='timeout')kill('ping_timeout',{timeout})}
   else if(link==='http'&&++httpFails>=2)down('http_lost',{kind:e.message});
@@ -325,17 +406,19 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('online',wake);window.addEventListener('pageshow',e=>{if(e.persisted)wake()});window.addEventListener('focus',wake);
 
 // ---- Connection indicator: calm by design ----------------------------------------
-function updateConn(){
- const pill=el('conn'),text=el('connText');
+function connLabel(){
  const outage=link?0:performance.now()-downSince;
- let cls='wait',label=S.connecting;
- if(!key||rescan){cls='';label=S.needScan}
- else if(link){cls='ok';label=(st&&st.front)||S.connected}
- else if(everUp&&outage<5000){cls='ok';label=(st&&st.front)||S.connected}   // short blips stay invisible
- else if(outage<20000){cls='wait';label=everUp?S.reconnecting:S.connecting}
- else{cls='';label=S.offline}
- pill.className='pill '+cls;text.textContent=label;
+ if(!key||rescan)return['',S.needScan];
+ if(link)return['ok',(st&&st.front)||S.connected];
+ if(everUp&&outage<5000)return['ok',(st&&st.front)||S.connected];   // short blips stay invisible
+ if(outage<20000)return['wait',everUp?S.reconnecting:S.connecting];
+ return['',S.offline];
+}
+function updateConn(){
+ const[cls,label]=connLabel();
+ el('conn').className='pill '+cls;el('connText').textContent=label;
  renderMsg();refresh();
+ if(!el('settings').hidden)renderSettings();
 }
 function baseMsg(){
  if(!key)return[S.scan,'note'];
@@ -402,40 +485,35 @@ function applyState(s){
  if(live)LS.set('live',live);
  renderLive();updateConn();
 }
+function renderEmpty(){el('empty').hidden=!!live||hist.length>0||Q.some(o=>o.a==='paste')}
 function renderLive(){
- el('liveSec').hidden=!live;
+ el('liveCard').hidden=!live;renderEmpty();
  if(!live)return;
- el('liveTag').textContent=live.app+' · '+S.editable;
+ el('liveApp').textContent=live.app;
  renderSync();grow(sessBox);
 }
 function renderSync(){
  if(!live)return;
  const dirty=sessBox.value!==live.text||Q.some(o=>o.a==='edit');
- el('sync').textContent=dirty?S.syncing:S.synced;
- el('liveCount').textContent=Array.from(sessBox.value).length+S.unit;
+ el('sync').textContent=(dirty?S.syncing:S.synced)+' · '+Array.from(sessBox.value).length+S.unit;
 }
 const clock=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 function renderHist(){
- el('histSec').hidden=!hist.length;
+ el('clearHist').hidden=!hist.length;renderEmpty();
  const wrap=el('hist');wrap.textContent='';
  for(const h of hist){
-  const card=document.createElement('div');card.className='card old';
-  const meta=document.createElement('div');meta.className='meta';
-  const who=document.createElement('span');who.textContent=(h.app?h.app+' · ':'')+clock(h.t||Date.now());
-  const gap=document.createElement('span');gap.className='grow';
-  const tag=document.createElement('span');tag.className='tag dim';tag.textContent=S['r_'+h.reason]||S.ended;
-  meta.append(who,gap,tag);
-  const body=document.createElement('div');body.className='body';body.textContent=h.text;body.dir='auto';
-  body.onclick=()=>card.classList.toggle('open');
-  const row=document.createElement('div');row.className='row';
-  const copy=document.createElement('button');copy.className='text';copy.textContent=S.copy;copy.onclick=()=>copyText(h.text);
-  const reuse=document.createElement('button');reuse.className='text';reuse.textContent=S.reuse;
-  reuse.onclick=()=>{previous=box.value;box.value=box.value?box.value+h.text:h.text;grow(box);refresh();box.focus();scrollTo({top:0,behavior:'smooth'})};
-  row.append(copy,reuse);card.append(meta,body,row);wrap.append(card);
+  const card=make('div','card entry ended'),meta=make('div','meta'),foot=make('div','foot');
+  meta.append(make('span','badge',S['r_'+h.reason]||S.ended),make('span','app',(h.app?h.app+' · ':'')+clock(h.t||Date.now())));
+  const body=make('div','body',h.text);body.dir='auto';body.onclick=()=>card.classList.toggle('open');
+  const copy=make('button','link',S.copy);copy.onclick=()=>copyText(h.text,S.copyDone);
+  const reuse=make('button','link',S.reuse);
+  reuse.onclick=()=>{previous=box.value;box.value=box.value?box.value+h.text:h.text;clearTimeout(autoTimer);grow(box);refresh();box.focus();scrollTo({top:0,behavior:'smooth'})};
+  foot.append(make('small'),copy,reuse);card.append(meta,body,foot);wrap.append(card);
  }
 }
-function copyText(text){
- const done=()=>say(S.copyDone,'good',2500);
+function copyText(text,doneText){
+ const done=()=>say(doneText,'good',2500);
  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,()=>{});return}
  // The page is served over plain HTTP on the LAN, so use the legacy copy path.
  const t=document.createElement('textarea');t.value=text;t.readOnly=true;t.style.cssText='position:fixed;left:-9999px;top:0';
@@ -445,10 +523,10 @@ function copyText(text){
 }
 function renderPending(){
  const list=el('pending'),items=Q.filter(o=>o.a==='paste'&&(Date.now()-o.ts>900||(!link&&performance.now()-downSince>900)));
- list.hidden=!items.length;
+ list.hidden=!items.length;renderEmpty();
  if(list.dataset.sig===items.map(o=>o.id).join()+lang)return;
  list.dataset.sig=items.map(o=>o.id).join()+lang;list.textContent='';
- for(const o of items){const li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('span');b.textContent=S.waiting;s.textContent=o.text;li.append(b,s);list.append(li)}
+ for(const o of items){const li=make('li');li.append(make('b','badge queued',S.waiting),make('span','',o.text));list.append(li)}
 }
 
 // ---- Outgoing queue --------------------------------------------------------------
@@ -528,8 +606,8 @@ function sendDraft(auto){
 }
 function schedule(){
  clearTimeout(autoTimer);
- if(composing||!box.value.trim())return;
- autoTimer=setTimeout(()=>{if(!composing&&box.value.trim())sendDraft(true)},800);
+ if(!autoOn||composing||!box.value.trim())return;
+ autoTimer=setTimeout(()=>{if(autoOn&&!composing&&box.value.trim())sendDraft(true)},autoDelay);
 }
 box.addEventListener('beforeinput',()=>{before=box.value});
 box.addEventListener('input',()=>{lastInput=performance.now();previous=before;grow(box);refresh();schedule()});
@@ -546,17 +624,43 @@ el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
 // Keep the keyboard open when a button is tapped.
 document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
 
+// ---- Settings sheet ----------------------------------------------------------------
+const diagLine=e=>clock(e.t)+':'+String(new Date(e.t).getSeconds()).padStart(2,'0')+' '+e.k+(e.ms!=null?' '+e.ms+'ms':'')+(e.code!=null?' code '+e.code:'')+(e.kind?' '+e.kind:'')+(e.vis==='hidden'?' (hidden)':'');
+function renderSettings(){
+ el('autoSwitch').setAttribute('aria-checked',autoOn?'true':'false');el('autoSwitch').setAttribute('aria-label',S.autoSend);
+ el('delayItem').hidden=!autoOn;
+ for(const b of el('delaySeg').children)b.className=+b.dataset.ms===autoDelay?'on':'';
+ for(const b of el('lang').children)b.className=b.dataset.lang===lang?'on':'';
+ const[,label]=connLabel();
+ el('setConn').textContent=link?S.connected+' · '+(link==='ws'?S.viaWs:S.viaHttp)+(lastRtt?' · '+lastRtt+' ms':''):label;
+ el('setTarget').textContent=(link&&st&&st.front)||S.none;
+ el('ver').textContent=APP_VERSION;
+ el('diagSub').textContent=S.diagSub.replace('{n}',reconnects).replace('{m}',diag.length);
+ const list=el('diagList');list.textContent='';list.hidden=!seen.length;
+ for(const e of seen.slice(-6).reverse())list.append(make('li','',diagLine(e)));
+}
+function openSettings(open){
+ el('settings').hidden=!open;
+ if(open){if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();renderSettings()}
+}
+el('openSettings').onclick=()=>openSettings(true);
+el('closeSettings').onclick=()=>openSettings(false);
+el('settings').addEventListener('click',e=>{if(e.target===el('settings'))openSettings(false)});
+el('autoSwitch').onclick=()=>{autoOn=!autoOn;LS.set('auto',autoOn);if(autoOn)schedule();else clearTimeout(autoTimer);renderSettings()};
+el('delaySeg').onclick=e=>{const b=e.target.closest('[data-ms]');if(!b)return;autoDelay=+b.dataset.ms;LS.set('autoDelay',autoDelay);renderSettings()};
+el('reconnect').onclick=()=>{if(link==='ws')kill('manual_reconnect');else wake();renderSettings()};
+el('copyDiag').onclick=()=>copyText(JSON.stringify({version:APP_VERSION,link:link||'none',rtt:lastRtt,reconnects,ua:navigator.userAgent,events:seen},null,1),S.copyDone);
+el('lang').onclick=e=>{const b=e.target.closest('[data-lang]');if(!b)return;lang=b.dataset.lang;try{localStorage.setItem('lang',lang)}catch{}applyLang()};
+
 // ---- Language ----------------------------------------------------------------------
 function applyLang(){
  S=L[lang];document.documentElement.lang=lang;
  for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
  box.placeholder=S.placeholder;box.setAttribute('aria-label',S.placeholder);
- sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.liveTitle);
- for(const b of el('lang').children)b.className=b.dataset.lang===lang?'on':'';
- el('ver').textContent='v'+APP_VERSION+(lastRtt?' · '+lastRtt+' ms':'');
- renderLive();renderHist();renderPending();updateConn();
+ sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.sentTitle);
+ el('openSettings').setAttribute('aria-label',S.settings);
+ renderLive();renderHist();renderPending();updateConn();renderSettings();
 }
-el('lang').onclick=e=>{const b=e.target.closest('[data-lang]');if(!b)return;lang=b.dataset.lang;try{localStorage.setItem('lang',lang)}catch{}applyLang()};
 
 // ---- Start -------------------------------------------------------------------------
 if(live)sessBox.value=live.text;
