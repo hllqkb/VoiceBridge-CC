@@ -11,7 +11,7 @@
 <table>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/screens/17-main-sent-light.png" width="260" alt="手机主界面"><br>
+      <img src="docs/screens/20-buttons-light.png" width="260" alt="手机主界面"><br>
       <sub>手机主界面</sub>
     </td>
     <td align="center" valign="top">
@@ -59,7 +59,9 @@ Mac上跑一个小程序，菜单栏和程序坞里都有它的图标，在局�
 
 ### 在手机上改已发出的字
 
-说完点输入到电脑，字会输入到电脑，也会留在输入框里。要改就直接在这个框里改，或者接着说，这时按钮变成更新到电脑，点一下，Mac端会自动按方向键和退格键删掉旧字、粘贴新字，只改有变化的部分。用输入法一键清空输入框再点按钮，电脑上这段字也会一起删掉。
+输入框下面有两个一样大的按钮。发送（回车）是主按钮，把框里的字输入到电脑再按回车，框是空的就只按回车。输入到电脑只输入不按回车，适合往文档里写字，或者发完还想改。
+
+点输入到电脑以后，字会输入到电脑，也会留在输入框里。要改就直接在这个框里改，或者接着说，这时按钮变成更新到电脑，点一下，Mac端会自动按方向键和退格键删掉旧字、粘贴新字，只改有变化的部分。用输入法一键清空输入框再点按钮，电脑上这段字也会一起删掉。
 
 点发送（回车）会先把没发的改动同步过去，再在电脑上按回车，然后输入框清空，这一段进入只读历史。点结束本段、切换窗口或10分钟不动，这一段也会结束，没发出去的字会留在输入框里，不会丢。历史里的内容可以复制或放回输入框。
 
@@ -129,7 +131,7 @@ VoiceBridge运行时程序坞里有图标，按Command+Tab也能切到，点程�
 ```bash
 git clone https://github.com/hllqkb/VoiceBridge-CC.git
 cd VoiceBridge-CC
-bash mac/build.sh 0.9.1
+bash mac/build.sh 0.9.2
 cp -R dist/VoiceBridge.app /Applications/
 open /Applications/VoiceBridge.app
 ```
@@ -139,7 +141,7 @@ open /Applications/VoiceBridge.app
 每次重新编译后ad-hoc签名都会变，辅助功能授权也会跟着失效。想让授权一直有效，可以在钥匙串里建一个自签名的代码签名证书，编译时用环境变量`VB_SIGN_ID`指定它：
 
 ```bash
-VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.9.1
+VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.9.2
 ```
 
 测试：

@@ -51,13 +51,14 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .tools small{flex:1;color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums;padding-left:2px}
 .chip{height:34px;padding:0 13px;border-radius:999px;background:var(--sunken);color:var(--muted);font-size:13px}
 .chip:active:not(:disabled){background:var(--line)}
-.actions{display:grid;grid-template-columns:1.7fr 1fr;gap:10px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .big{min-height:56px;border-radius:16px;font-weight:600;font-size:17px;padding:0 12px;transition:transform .08s,background .15s}
 .big:active:not(:disabled){transform:scale(.985)}
-#paste{background:var(--accent);color:var(--on-accent);box-shadow:0 6px 18px rgba(201,100,66,.24)}
-#paste:active:not(:disabled){background:var(--accent-hi)}
-#paste:disabled{box-shadow:none}
-#send{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+/* Send (type + Return) is the main action; Send to computer types without Return */
+#send{background:var(--accent);color:var(--on-accent);box-shadow:0 6px 18px rgba(201,100,66,.24)}
+#send:active{background:var(--accent-hi)}
+#paste{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+#paste:active:not(:disabled){background:var(--sunken)}
 /* Quick phrases: one tap types and sends */
 .phrases{display:flex;gap:8px;overflow-x:auto;margin:12px -16px 0;padding:0 16px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .phrases::-webkit-scrollbar{display:none}
