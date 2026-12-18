@@ -17,6 +17,7 @@ import ServiceManagement
 // --set-login on|off|status   change or print the launch-at-login setting and exit
 // --after-restart         set by the restart helper: wait a few seconds for the old copy to exit
 // --show-window           with --dryrun: open the window as the real app does (for tests)
+// --dock                  with --dryrun: show the Dock icon as the real app does (for tests)
 let launchArgs = CommandLine.arguments
 func argValue(_ name:String)->String? {
     guard let i=launchArgs.firstIndex(of:name), i+1<launchArgs.count else{return nil}
@@ -300,6 +301,7 @@ let pairCodeName = dryRun ? "pairCode-dryrun":"pairCode"
 let compactKey = dryRun ? "winCompact-dryrun":"winCompact"
 let topLeftKey = dryRun ? "winTopLeft-dryrun":"winTopLeft"
 let autoCollapseKey = dryRun ? "autoCollapse-dryrun":"autoCollapse"
+let dockKey = dryRun ? "showInDock-dryrun":"showInDock"
 let fullSize = NSSize(width:420,height:844)
 let compactSize = NSSize(width:320,height:48)
 let rendering = argValue("--render-window") != nil
@@ -357,6 +359,11 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     var linkItem:NSMenuItem?
     var codeItem:NSMenuItem?
     var autoCollapseItem:NSMenuItem?
+    var dockItems=[NSMenuItem]()
+    var loginItems=[NSMenuItem]()
+    var trayMenu:NSMenu?
+    /// Until then, becoming the active app does not open the window (see shouldPresentOnActivate).
+    var quietUntil=Date.distantPast
     var lastTrusted=false
     // Window mode: the full pairing window, or a one-line bar with the connection state.
     var compact = rendering ? launchArgs.contains("--compact"):defaults.bool(forKey:compactKey)
@@ -366,7 +373,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     var autoCollapse:Bool {defaults.object(forKey:autoCollapseKey)==nil ? true:defaults.bool(forKey:autoCollapseKey)}
     /// Phones on the live channel. Rendered previews can pretend with --phones N.
     var phones:Int {rendering ? (Int(argValue("--phones") ?? "") ?? 0):clients.values.filter{$0.authed}.count}
-    let blocked:Set<String>=["com.apple.finder","io.github.diegoyleowu.VoiceBridge","com.apple.systempreferences","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
+    let blocked:Set<String>=["com.apple.finder",ownBundleID,"com.apple.systempreferences","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
     var url:String {"http://"+ip+":\(port)/"}
     // Session state (main thread).
     let boot=String(UUID().uuidString.prefix(8)).lowercased()
@@ -394,8 +401,13 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         return Front(pid:a.processIdentifier,name:a.localizedName ?? "",bid:a.bundleIdentifier ?? "")
     }
     func trusted()->Bool {dryRun ? fakeTrusted : AXIsProcessTrusted()}
+    /// VoiceBridge's own window is in front (it has a Dock icon): nothing is typed or pressed there.
+    func isSelf(_ f:Front?)->Bool {
+        guard let f else{return false}
+        return isOwnApp(bid:f.bid,pid:f.pid,ownPid:dryRun ? -1:ProcessInfo.processInfo.processIdentifier)
+    }
     func isReady(_ f:Front?,_ trusted:Bool)->Bool {
-        guard let f,trusted else{return false}
+        guard let f,trusted,!isSelf(f) else{return false}
         return !blocked.contains(f.bid) && f.name != "VoiceBridge" && f.name != "访达" && f.name != "Finder"
     }
     func focusedWindow(_ pid:pid_t)->AXUIElement? {
@@ -428,7 +440,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     func state()->[String:Any] {
         let f=front(),tr=trusted(),ready=isReady(f,tr)
         var s:[String:Any]=["boot":boot,"rev":rev,"front":f?.name ?? "","ready":ready,
-            "hint": !tr ? "no_ax":(ready ? "will_paste":"no_autopaste"),"page":pageTag,"ver":appVersion,"clip":clipboard.restoreEnabled,"phr":phrases,"tls":tlsIdentity != nil]
+            "hint": !tr ? "no_ax":(ready ? "will_paste":(isSelf(f) ? "self_front":"no_autopaste")),"page":pageTag,"ver":appVersion,"clip":clipboard.restoreEnabled,"phr":phrases,"tls":tlsIdentity != nil]
         if let c=cur {s["sess"]=["sid":c.sid,"app":c.app,"text":c.text,"v":c.v,"t":c.t] as [String:Any]}
         return s
     }
@@ -450,6 +462,12 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     }
 
     // ---- App lifecycle ----
+    var wantsDock:Bool {showsDockIcon(setting:defaults.object(forKey:dockKey)==nil ? nil:defaults.bool(forKey:dockKey),dryRun:dryRun,rendering:rendering,dockFlag:launchArgs.contains("--dock"))}
+    func applicationWillFinishLaunching(_ notice:Notification){
+        // Start as a menu-bar app, so finishing the launch never takes focus by itself;
+        // the Dock icon is added once the launch is done (applicationDidFinishLaunching).
+        NSApp.setActivationPolicy(.accessory)
+    }
     func applicationDidFinishLaunching(_ notice:Notification){
         if launchArgs.contains("--list-targets") {
             // Read-only check of the real window list: prints counts, never titles, changes nothing.
@@ -484,6 +502,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             autoCollapseItem?.target=self
             loginMenuItem=menu.addItem(withTitle:t("menu_login","Launch at login"),action:#selector(toggleLogin),keyEquivalent:"")
             loginMenuItem?.target=self
+            let dock=menu.addItem(withTitle:t("menu_dock","Show in Dock"),action:#selector(toggleDock),keyEquivalent:"")
+            dock.target=self;dockItems.append(dock)
             devicesMenuItem=menu.addItem(withTitle:t("menu_devices","Remembered phones"),action:nil,keyEquivalent:"")
             menu.addItem(.separator())
             for (name,action) in [
@@ -495,8 +515,9 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 menu.addItem(withTitle:name,action:action,keyEquivalent:"").target=self
             }
             item.menu=menu
-            tray=item
+            tray=item;trayMenu=menu
         }
+        if !rendering {buildMainMenu()}
         if launchArgs.contains("--dark") {NSApp.appearance=NSAppearance(named:.darkAqua)}
         let size=compact ? compactSize:fullSize
         window=NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
@@ -527,11 +548,92 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 try? rep.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path))
                 exit(0)
             }
-        } else if LoginItem.launchedAtLogin {
+            return
+        }
+        let atLogin=LoginItem.launchedAtLogin
+        let quiet=atLogin || launchArgs.contains("--quiet")
+        if quiet {quietUntil=Date().addingTimeInterval(3)}
+        applyDockPolicy("launch")
+        if atLogin {
             vlog("started by the login item: no window")
-        } else if !launchArgs.contains("--quiet") && (!dryRun || launchArgs.contains("--show-window")) {present()}
+        } else if !quiet && (!dryRun || launchArgs.contains("--show-window")) {present()}
+        // The system may still bring a freshly launched app forward: a quiet one gives the focus back.
+        if quiet {DispatchQueue.main.asyncAfter(deadline:.now()+0.3){if NSApp.isActive && !self.window.isVisible {NSApp.deactivate()}}}
     }
-    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {present();return true}
+    /// Clicking the Dock icon.
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
+        if Date()>=quietUntil {present()}
+        return true
+    }
+    /// Command+Tab, or anything else that makes VoiceBridge the active app: show the window.
+    func applicationDidBecomeActive(_ notice:Notification){
+        guard !rendering,window != nil,!dryRun || launchArgs.contains("--show-window") else{return}
+        if shouldPresentOnActivate(windowVisible:window.isVisible,now:Date().timeIntervalSince1970,quietUntil:quietUntil.timeIntervalSince1970) {present()}
+    }
+
+    // ---- Dock icon and main menu ----
+    /// Regular app (Dock icon, Command+Tab, main menu) or menu-bar only, switched at runtime.
+    func applyDockPolicy(_ why:String){
+        let want=wantsDock
+        let policy:NSApplication.ActivationPolicy = want ? .regular:.accessory
+        if NSApp.activationPolicy() != policy {
+            let visible=window != nil && window.isVisible
+            NSApp.setActivationPolicy(policy)
+            vlog("dock icon \(want ? "on":"off") (\(why))")
+            // Leaving the Dock can take the window down with the app's activation: keep it up.
+            if visible && !want {DispatchQueue.main.async{self.window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)}}
+        }
+        for item in dockItems {item.state=want ? .on:.off}
+    }
+    @objc func toggleDock(){
+        defaults.set(!wantsDock,forKey:dockKey)
+        applyDockPolicy("menu")
+    }
+    func buildMainMenu(){
+        let main=NSMenu()
+        func sub(_ title:String)->NSMenu {
+            let holder=NSMenuItem(title:title,action:nil,keyEquivalent:"")
+            let menu=NSMenu(title:title);holder.submenu=menu;main.addItem(holder);return menu
+        }
+        @discardableResult func add(_ menu:NSMenu,_ title:String,_ action:Selector?,_ key:String="",_ mods:NSEvent.ModifierFlags=[.command],mine:Bool=true)->NSMenuItem {
+            let item=menu.addItem(withTitle:title,action:action,keyEquivalent:key)
+            item.keyEquivalentModifierMask=mods
+            if mine {item.target=self}
+            return item
+        }
+        let appMenu=sub("VoiceBridge")
+        appMenu.delegate=self
+        add(appMenu,t("menu_about","About VoiceBridge"),#selector(NSApplication.orderFrontStandardAboutPanel(_:)),mine:false)
+        appMenu.addItem(.separator())
+        add(appMenu,t("menu_pair","Pair phone"),#selector(show))
+        add(appMenu,t("menu_show_bar","Show status bar"),#selector(showBar))
+        loginItems.append(add(appMenu,t("menu_login","Launch at login"),#selector(toggleLogin)))
+        dockItems.append(add(appMenu,t("menu_dock","Show in Dock"),#selector(toggleDock)))
+        add(appMenu,t("menu_ax","Enable Accessibility"),#selector(permission))
+        add(appMenu,t("menu_restart","Restart VoiceBridge"),#selector(restartFromMac))
+        appMenu.addItem(.separator())
+        add(appMenu,t("menu_hide","Hide VoiceBridge"),#selector(NSApplication.hide(_:)),"h",mine:false)
+        add(appMenu,t("menu_hide_others","Hide Others"),#selector(NSApplication.hideOtherApplications(_:)),"h",[.command,.option],mine:false)
+        add(appMenu,t("menu_show_all","Show All"),#selector(NSApplication.unhideAllApplications(_:)),mine:false)
+        appMenu.addItem(.separator())
+        add(appMenu,t("menu_quit","Quit VoiceBridge"),#selector(quit),"q")
+        // Standard edit actions go to whatever has the focus, so copy and paste work in the window.
+        let edit=sub(t("menu_edit","Edit"))
+        add(edit,t("menu_undo","Undo"),Selector(("undo:")),"z",mine:false)
+        add(edit,t("menu_redo","Redo"),Selector(("redo:")),"z",[.command,.shift],mine:false)
+        edit.addItem(.separator())
+        add(edit,t("menu_cut","Cut"),#selector(NSText.cut(_:)),"x",mine:false)
+        add(edit,t("menu_copy","Copy"),#selector(NSText.copy(_:)),"c",mine:false)
+        add(edit,t("menu_paste","Paste"),#selector(NSText.paste(_:)),"v",mine:false)
+        add(edit,t("menu_select_all","Select All"),#selector(NSText.selectAll(_:)),"a",mine:false)
+        let win=sub(t("menu_window","Window"))
+        add(win,t("menu_minimize","Minimize"),#selector(NSWindow.performMiniaturize(_:)),"m",mine:false)
+        add(win,t("menu_close","Close"),#selector(NSWindow.performClose(_:)),"w",mine:false)
+        win.addItem(.separator())
+        add(win,t("menu_front","Bring All to Front"),#selector(NSApplication.arrangeInFront(_:)),mine:false)
+        NSApp.mainMenu=main
+        NSApp.windowsMenu=win
+    }
     @objc func quit(){NSApp.terminate(nil)}
 
     // ---- Restart ----
@@ -606,7 +708,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     }
     @objc func reset(){resetPairing();show()}
     func menuWillOpen(_ menu:NSMenu){
-        armedUntil=Date().addingTimeInterval(600)
+        // The tray menu shows the pairing code, so opening it keeps pairing open.
+        if menu===trayMenu {armedUntil=Date().addingTimeInterval(600)}
         let serving = !ip.isEmpty
         linkItem?.title=t("menu_copy_link","Copy link")+"   "+(serving ? url:"-");linkItem?.isEnabled=serving
         codeItem?.title=t("menu_copy_code","Copy pairing code")+"   "+spaced(code);codeItem?.isEnabled=serving
@@ -615,6 +718,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let login=LoginItem.state
         loginMenuItem?.state=login == .on ? .on:.off
         loginMenuItem?.title=t("menu_login","Launch at login")+(login == .needsApproval ? t("login_needs_approval"," (allow it in System Settings)"):"")
+        for item in loginItems {item.state=login == .on ? .on:.off;item.title=t("menu_login","Launch at login")+(login == .needsApproval ? t("login_needs_approval"," (allow it in System Settings)"):"")}
+        for item in dockItems {item.state=wantsDock ? .on:.off}
         devicesMenuItem?.title=t("menu_devices","Remembered phones")+"   \(known.count)"
         devicesMenuItem?.submenu=devicesMenu()
     }
@@ -1282,11 +1387,16 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     // ---- Window switcher ----
     // Apps and windows come from NSWorkspace and the Accessibility API; iTerm2 tabs and
     // panes come from its AppleScript interface, which needs the Automation permission.
-    let switchSkip:Set<String>=["io.github.diegoyleowu.VoiceBridge","com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
+    let switchSkip:Set<String>=[ownBundleID,"com.apple.loginwindow","com.apple.SecurityAgent","com.apple.ScreenSaver.Engine"]
     func switchable()->[(pid:pid_t,name:String,bid:String)] {
         NSWorkspace.shared.runningApplications.filter{$0.activationPolicy == .regular && !switchSkip.contains($0.bundleIdentifier ?? "") && !$0.isTerminated}
             .map{($0.processIdentifier,$0.localizedName ?? "",$0.bundleIdentifier ?? "")}
             .filter{!$0.1.isEmpty}
+    }
+    /// What the switcher offers; the dry-run stand-ins go through the same filter.
+    func targetApps()->[(pid:pid_t,name:String,bid:String)] {
+        dryRun ? fakeTargets.map{(pid_t($0["pid"] as? Int ?? 0),$0["name"] as? String ?? "",$0["bid"] as? String ?? "")}.filter{!switchSkip.contains($0.2)}
+               : switchable()
     }
     /// Standard windows of an app, in the order the Accessibility API gives them. Any thread.
     func axWindows(_ pid:pid_t)->[(el:AXUIElement,title:String,min:Bool)] {
@@ -1335,9 +1445,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     }
     func collectTargets(ask:Bool,_ done:@escaping([String:Any])->Void){
         let f=front(),tr=trusted()
-        let apps:[(pid:pid_t,name:String,bid:String)] = dryRun
-            ? fakeTargets.map{(pid_t($0["pid"] as? Int ?? 0),$0["name"] as? String ?? "",$0["bid"] as? String ?? "")}
-            : switchable()
+        let apps=targetApps()
         let fakes=fakeTargets,fakeWin=fakeFront.win
         let focused = (!dryRun && tr) ? f.flatMap{self.focusedWindow($0.pid)}:nil
         targetQ.async{
@@ -1372,9 +1480,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     /// Brings an app, one of its windows, or an iTerm2 session to the front.
     /// Calls back on the main queue with a result code, the app name and a log note without titles.
     func switchTo(_ target:SwitchTarget,_ done:@escaping(String,String,String)->Void){
-        let apps:[(pid:pid_t,name:String,bid:String)] = dryRun
-            ? fakeTargets.map{(pid_t($0["pid"] as? Int ?? 0),$0["name"] as? String ?? "",$0["bid"] as? String ?? "")}
-            : switchable()
+        let apps=targetApps()
         let tr=trusted()
         func finish(_ code:String,_ name:String,_ note:String){
             vlog("switch \(note) app=\(name) -> \(code)")
@@ -1544,6 +1650,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         case "paste":
             guard let raw=m["text"] as? String,!raw.isEmpty,raw.utf8.count<=48000 else{finish(["code":"split_text"]);return}
             let text=normalizeNewlines(raw)
+            // VoiceBridge's own window in front: nothing is typed, and the phone keeps its text.
+            if tr && isSelf(f) {finish(["code":"self_front","arg":f?.name ?? ""],"chars=\(text.count) own window in front");return}
             guard ready,let f else{
                 // No auto-paste possible: leave the text on the clipboard for a manual paste.
                 if dryRun {vlog("DRY clipboard only: \(quoted(text))")}
@@ -1588,6 +1696,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             let raw=m["text"] as? String ?? ""
             guard raw.utf8.count<=48000 else{finish(["code":"split_text"]);return}
             let text=normalizeNewlines(raw)
+            if tr && isSelf(f) {finish(["code":"self_front","arg":f?.name ?? ""],"chars=\(text.count) own window in front");return}
             guard ready,let f else{
                 var out:[String:Any]=["code":tr ? "enter_blocked":"enter_no_ax","arg":f?.name ?? ""]
                 if !text.isEmpty {

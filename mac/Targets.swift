@@ -143,3 +143,10 @@ func iTermSelectScript(sessionID: String) -> String? {
     end tell
     """
 }
+
+/// VoiceBridge itself, in any copy: never a target for typed text or Enter, never offered
+/// by the window switcher. Its window can be in front now that it has a Dock icon.
+let ownBundleID = "io.github.diegoyleowu.VoiceBridge"
+func isOwnApp(bid: String, pid: Int32, ownPid: Int32) -> Bool {
+    bid == ownBundleID || pid == ownPid
+}
