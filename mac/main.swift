@@ -1,6 +1,7 @@
 import AppKit
 import Network
 import CoreImage
+import ServiceManagement
 
 // ---- Launch options -----------------------------------------------------------
 // --quiet                 do not open the pairing window at launch
@@ -12,6 +13,8 @@ import CoreImage
 // --render-window PATH    write the pairing window as a PNG and exit (add --dark for dark,
 //                         --compact for the compact bar, --phones N for N connected phones)
 // --list-targets          print what the window switcher would list (counts only) and exit
+// --fake-arp ip=mac,...   with --dryrun: stand-in for the ARP table (which phone has which address)
+// --set-login on|off|status   change or print the launch-at-login setting and exit
 // --after-restart         set by the restart helper: wait a few seconds for the old copy to exit
 // --show-window           with --dryrun: open the window as the real app does (for tests)
 let launchArgs = CommandLine.arguments
@@ -235,6 +238,60 @@ final class Client {
 }
 typealias Reply=([String:Any])->Void
 
+// ---- Launch at login ------------------------------------------------------------
+// macOS 13+ registers the app itself as a login item (it then shows in System Settings >
+// General > Login Items, where the user can also switch it off). macOS 12 has no such
+// call, so a LaunchAgent opens the bundle at login. Off unless the user turns it on.
+enum LoginState {case on,off,needsApproval}
+struct LoginItem {
+    static let agentLabel="io.github.diegoyleowu.VoiceBridge.login"
+    static var agentURL:URL {FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(agentLabel).plist")}
+    static let fakeKey="loginItem-dryrun"
+    static var state:LoginState {
+        if dryRun {return defaults.bool(forKey:fakeKey) ? .on:.off}
+        if #available(macOS 13.0, *) {
+            switch SMAppService.mainApp.status {
+            case .enabled:return .on
+            case .requiresApproval:return .needsApproval
+            default:break
+            }
+        }
+        return FileManager.default.fileExists(atPath:agentURL.path) ? .on:.off
+    }
+    /// Returns nil on success, otherwise what went wrong.
+    @discardableResult static func set(_ on:Bool)->String? {
+        if dryRun {defaults.set(on,forKey:fakeKey);vlog("login item (dry-run): \(on ? "on":"off")");return nil}
+        var problem:String?
+        if #available(macOS 13.0, *) {
+            do{
+                if on {try SMAppService.mainApp.register()} else if SMAppService.mainApp.status != .notRegistered {try SMAppService.mainApp.unregister()}
+                try? FileManager.default.removeItem(at:agentURL)
+                vlog("login item: \(on ? "registered":"unregistered"), status=\(state)")
+                return nil
+            }catch{
+                problem=error.localizedDescription
+                vlog("login item: system call failed (\(problem ?? "")), \(on ? "using a LaunchAgent instead":"removing any LaunchAgent")")
+            }
+        }
+        if on {
+            let text=launchAgentPlist(label:agentLabel,bundlePath:Bundle.main.bundleURL.path)
+            do{
+                try FileManager.default.createDirectory(at:agentURL.deletingLastPathComponent(),withIntermediateDirectories:true)
+                try text.write(to:agentURL,atomically:true,encoding:.utf8)
+            }catch{vlog("login item: could not write the LaunchAgent");return error.localizedDescription}
+        } else {try? FileManager.default.removeItem(at:agentURL)}
+        vlog("login item: LaunchAgent \(on ? "written":"removed"), status=\(state)")
+        return nil
+    }
+    /// True when this launch was started by the login item rather than by the user.
+    static var launchedAtLogin:Bool {
+        if let e=NSAppleEventManager.shared().currentAppleEvent,e.eventID==kAEOpenApplication,
+           e.paramDescriptor(forKeyword:keyAEPropData)?.enumCodeValue==keyAELaunchedAsLogInItem {return true}
+        return false
+    }
+}
+let knownName = dryRun ? "knownPhones-dryrun":"knownPhones"
+
 // ---- Pairing by code ------------------------------------------------------------
 // The dry-run instance keeps its own key and code so tests never touch the real pairing.
 let pairKeyName = dryRun ? "pair-dryrun":"pair"
@@ -243,7 +300,7 @@ let pairCodeName = dryRun ? "pairCode-dryrun":"pairCode"
 let compactKey = dryRun ? "winCompact-dryrun":"winCompact"
 let topLeftKey = dryRun ? "winTopLeft-dryrun":"winTopLeft"
 let autoCollapseKey = dryRun ? "autoCollapse-dryrun":"autoCollapse"
-let fullSize = NSSize(width:420,height:752)
+let fullSize = NSSize(width:420,height:844)
 let compactSize = NSSize(width:320,height:48)
 let rendering = argValue("--render-window") != nil
 let phrasesName = dryRun ? "phrases-dryrun":"phrases"
@@ -279,6 +336,13 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     var code=defaults.string(forKey:pairCodeName) ?? newPairCode()
     var pairFails=[Date]()
     var pairLockedUntil=Date.distantPast
+    // Remembered phones, by the hardware address their IP resolves to. See Devices.swift.
+    var known:[KnownDevice]=(defaults.array(forKey:knownName) as? [[String:Any]] ?? []).compactMap{KnownDevice($0)}
+    var knownLimiter=MissLimiter(limit:10,window:60,lock:pairLockSeconds)
+    var fakeArp=parseFakeARP(argValue("--fake-arp") ?? "")
+    let arpQ=DispatchQueue(label:"voicebridge.arp")
+    var loginMenuItem:NSMenuItem?
+    var devicesMenuItem:NSMenuItem?
     /// The code is only accepted for a while after the pairing window or the menu was opened.
     var armedUntil=Date.distantPast
     var fakeArmed=true
@@ -418,6 +482,9 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             menu.addItem(withTitle:t("menu_show_bar","Show status bar"),action:#selector(showBar),keyEquivalent:"").target=self
             autoCollapseItem=menu.addItem(withTitle:t("menu_auto_collapse","Collapse the window after pairing"),action:#selector(toggleAutoCollapse),keyEquivalent:"")
             autoCollapseItem?.target=self
+            loginMenuItem=menu.addItem(withTitle:t("menu_login","Launch at login"),action:#selector(toggleLogin),keyEquivalent:"")
+            loginMenuItem?.target=self
+            devicesMenuItem=menu.addItem(withTitle:t("menu_devices","Remembered phones"),action:nil,keyEquivalent:"")
             menu.addItem(.separator())
             for (name,action) in [
                 (t("menu_ax","Enable Accessibility"),#selector(permission)),
@@ -460,6 +527,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 try? rep.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path))
                 exit(0)
             }
+        } else if LoginItem.launchedAtLogin {
+            vlog("started by the login item: no window")
         } else if !launchArgs.contains("--quiet") && (!dryRun || launchArgs.contains("--show-window")) {present()}
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {present();return true}
@@ -529,7 +598,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         key=UUID().uuidString;code=newPairCode()
         defaults.set(key,forKey:pairKeyName);defaults.set(code,forKey:pairCodeName)
         pairFails.removeAll();pairLockedUntil=Date.distantPast
-        vlog("pairing reset: new key and code, dropping \(clients.count) clients")
+        // A new key is no use if remembered phones are simply handed it again.
+        let forgotten=known.count
+        known=[];saveKnown()
+        vlog("pairing reset: new key and code, forgot \(forgotten) remembered phones, dropping \(clients.count) clients")
         for c in clients.values {drop(c,"pairing reset")}
     }
     @objc func reset(){resetPairing();show()}
@@ -539,6 +611,120 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         linkItem?.title=t("menu_copy_link","Copy link")+"   "+(serving ? url:"-");linkItem?.isEnabled=serving
         codeItem?.title=t("menu_copy_code","Copy pairing code")+"   "+spaced(code);codeItem?.isEnabled=serving
         autoCollapseItem?.state=autoCollapse ? .on:.off
+        // Read fresh each time: the user may have changed it in System Settings.
+        let login=LoginItem.state
+        loginMenuItem?.state=login == .on ? .on:.off
+        loginMenuItem?.title=t("menu_login","Launch at login")+(login == .needsApproval ? t("login_needs_approval"," (allow it in System Settings)"):"")
+        devicesMenuItem?.title=t("menu_devices","Remembered phones")+"   \(known.count)"
+        devicesMenuItem?.submenu=devicesMenu()
+    }
+
+    // ---- Launch at login ----
+    @objc func toggleLogin(){
+        let state=LoginItem.state
+        if state == .needsApproval {
+            // Registered, but switched off by the user in System Settings: that is where it is turned back on.
+            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
+            return
+        }
+        LoginItem.set(state != .on)
+        refreshWindow()
+    }
+
+    // ---- Remembered phones ----
+    func saveKnown(){defaults.set(known.map{$0.dictionary},forKey:knownName)}
+    func clientIP(_ endpoint:NWEndpoint)->String {
+        guard case let .hostPort(host,_)=endpoint else{return ""}
+        return String("\(host)".split(separator:"%").first ?? "")   // drop an interface suffix such as %en0
+    }
+    /// The hardware address the IP currently resolves to, or nil. Calls back on the main queue.
+    func resolveMAC(_ ip:String,_ done:@escaping(String?)->Void){
+        guard isPrivateIPv4(ip) else{done(nil);return}
+        if dryRun {done(fakeArp[ip].flatMap(normalizeMAC));return}
+        guard ip != self.ip else{done(nil);return}
+        arpQ.async{
+            let p=Process()
+            p.executableURL=URL(fileURLWithPath:"/usr/sbin/arp")
+            p.arguments=["-n",ip]
+            let out=Pipe()
+            p.standardOutput=out;p.standardError=FileHandle.nullDevice
+            var mac:String?
+            if (try? p.run()) != nil {
+                let killer=DispatchWorkItem{if p.isRunning {p.terminate()}}
+                DispatchQueue.global().asyncAfter(deadline:.now()+2,execute:killer)
+                let text=String(decoding:out.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+                p.waitUntilExit();killer.cancel()
+                mac=parseARP(text,ip:ip)
+            }
+            DispatchQueue.main.async{done(mac)}
+        }
+    }
+    /// A phone proved it has the key: remember the hardware address it came from.
+    func rememberPhone(ip:String,userAgent:String,_ done:@escaping(Bool)->Void){
+        resolveMAC(ip){mac in
+            guard let mac else{done(false);return}
+            let isNew = !self.known.contains{$0.mac==mac}
+            self.known=remembering(self.known,mac:mac,label:deviceLabel(userAgent:userAgent),now:Date().timeIntervalSince1970)
+            self.saveKnown()
+            if isNew {vlog("remembered phone #\(titleHash(mac)) (\(self.known.first?.label ?? "")), \(self.known.count) in total");self.refreshWindow()}
+            done(true)
+        }
+    }
+    /// A page without a key asks whether the Mac knows the phone it runs on. Only the
+    /// current ARP entry of the requesting IP decides; misses are limited overall.
+    func knownLookup(from ip:String,_ done:@escaping([String:Any])->Void){
+        let now=Date().timeIntervalSince1970
+        let wait=knownLimiter.waitTime(now:now)
+        if wait>0 {
+            vlog("known-phone lookup from \(ip): refused, locked")
+            done(["code":"known_locked","wait":Int(wait.rounded(.up))]);return
+        }
+        resolveMAC(ip){mac in
+            if let mac,self.known.contains(where:{$0.mac==mac}) {
+                vlog("known-phone lookup from \(ip): hit #\(titleHash(mac))")
+                done(["ok":true,"code":"known","key":self.key]);return
+            }
+            let locked=self.knownLimiter.miss(now:Date().timeIntervalSince1970)
+            vlog("known-phone lookup from \(ip): miss (\(mac == nil ? "address not resolved":"#"+titleHash(mac!)+" not remembered"))\(locked ? ", too many misses, locked":"")")
+            done(["code":"unknown"])
+        }
+    }
+    @objc func forgetPhone(_ sender:NSMenuItem){
+        guard let mac=sender.representedObject as? String else{return}
+        known.removeAll{$0.mac==mac};saveKnown()
+        vlog("forgot phone #\(titleHash(mac)), \(known.count) left")
+        refreshWindow()
+    }
+    @objc func forgetAllPhones(){
+        vlog("forgot all \(known.count) remembered phones")
+        known=[];saveKnown();refreshWindow()
+    }
+    /// Each remembered phone with when it last connected and a way to forget it.
+    func devicesMenu()->NSMenu {
+        let menu=NSMenu()
+        menu.autoenablesItems=false
+        let stamp=DateFormatter();stamp.dateFormat="MM-dd HH:mm"
+        func note(_ text:String){
+            let item=menu.addItem(withTitle:text,action:nil,keyEquivalent:"");item.isEnabled=false
+        }
+        if known.isEmpty {note(t("devices_none","No phone remembered yet"))}
+        for d in known {
+            let item=menu.addItem(withTitle:d.label+"   "+t("devices_last","last connected")+" "+stamp.string(from:Date(timeIntervalSince1970:d.lastSeen)),action:nil,keyEquivalent:"")
+            let sub=NSMenu()
+            let forget=sub.addItem(withTitle:t("devices_forget","Forget this phone"),action:#selector(forgetPhone(_:)),keyEquivalent:"")
+            forget.target=self;forget.representedObject=d.mac
+            item.submenu=sub
+        }
+        menu.addItem(.separator())
+        for line in t("devices_note","A remembered phone reconnects without the pairing code.\nIt is recognised by its Wi-Fi hardware address.\nAndroid uses a different address on each Wi-Fi, so pair once per Wi-Fi.\nSomeone on the same Wi-Fi who copies that address could connect too.").components(separatedBy:"\n") {note(line)}
+        if !known.isEmpty {
+            menu.addItem(.separator())
+            menu.addItem(withTitle:t("devices_forget_all","Forget all phones"),action:#selector(forgetAllPhones),keyEquivalent:"").target=self
+        }
+        return menu
+    }
+    @objc func showDevicesMenu(_ sender:NSButton){
+        devicesMenu().popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+4),in:sender)
     }
     func copyToClipboard(_ text:String,_ sender:Any?){
         let pb=NSPasteboard.general;pb.clearContents();pb.setString(text,forType:.string)
@@ -594,7 +780,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         }
         let bg=rgb(0xF5F4EE,0x1F1E1D),surface=rgb(0xFDFCFA,0x2A2927),ink=rgb(0x1F1E1D,0xF5F4EE),muted=rgb(0x73726C,0xA6A39A),faint=rgb(0xA19E94,0x7C7A72)
         let accent=rgb(0xC96442,0xD97757),line=rgb(0xE4E1D6,0x3D3C38),okGreen=rgb(0x5F8B5A,0x8DB588),warn=rgb(0xC08A2E,0xD4A650)
-        let W:CGFloat=420,H:CGFloat=752,inset:CGFloat=36
+        let W:CGFloat=420,H:CGFloat=fullSize.height,inset:CGFloat=36
         let view=NSView(frame:NSRect(x:0,y:0,width:W,height:H))
         view.wantsLayer=true;view.layer?.backgroundColor=bg.cgColor
         window.backgroundColor=bg
@@ -666,14 +852,17 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         }
         pairRow(0,t("row_link","Link"),serving ? url:"-",.monospacedDigitSystemFont(ofSize:15,weight:.medium),#selector(copyLink(_:)))
         pairRow(1,t("row_code","Pairing code"),serving ? spaced(preview ? "482913":code):"-",.monospacedDigitSystemFont(ofSize:22,weight:.semibold),#selector(copyCode(_:)))
-        // 4. Status: two labelled rows in one group
-        let rowH:CGFloat=46
-        let group=box(NSRect(x:inset,y:pairGroup.frame.minY-14-rowH*2,width:W-inset*2,height:rowH*2),surface,radius:16)
-        let divider=NSView(frame:NSRect(x:16,y:rowH,width:group.frame.width-16,height:1))
-        divider.wantsLayer=true;divider.layer?.backgroundColor=line.cgColor;group.addSubview(divider)
+        // 4. Status and settings: labelled rows in one group
+        let rowH:CGFloat=46,rows:CGFloat=4
+        let group=box(NSRect(x:inset,y:pairGroup.frame.minY-14-rowH*rows,width:W-inset*2,height:rowH*rows),surface,radius:16)
+        for i in 1..<Int(rows) {
+            let divider=NSView(frame:NSRect(x:16,y:rowH*CGFloat(i),width:group.frame.width-16,height:1))
+            divider.wantsLayer=true;divider.layer?.backgroundColor=line.cgColor;group.addSubview(divider)
+        }
         let half=(group.frame.width-32)/2
+        func rowY(_ index:Int)->CGFloat {rowH*(rows-1-CGFloat(index))}
         func row(_ index:Int,_ name:String,_ value:String,_ color:NSColor){
-            let y=(index==0 ? rowH:0)+13
+            let y=rowY(index)+13
             label(name,in:group,NSRect(x:16,y:y,width:half-20,height:20),.systemFont(ofSize:13.5,weight:.medium),ink,.left)
             if !value.isEmpty {label(value,in:group,NSRect(x:16+half-60,y:y,width:half+60,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),color,.right)}
         }
@@ -681,8 +870,19 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let isTrusted=trusted(); lastTrusted=isTrusted
         row(1,t("row_paste","Auto-paste"),isTrusted ? t("state_on","On"):"",okGreen)
         if !isTrusted {
-            group.addSubview(pill(t("enable_ax","Enable in Settings"),#selector(permission),NSRect(x:group.frame.width-16-132,y:8,width:132,height:30),filled:true))
+            group.addSubview(pill(t("enable_ax","Enable in Settings"),#selector(permission),NSRect(x:group.frame.width-16-132,y:rowY(1)+8,width:132,height:30),filled:true))
         }
+        func rowButton(_ index:Int,_ title:String,_ action:Selector,filled:Bool){
+            let w=max(64,ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12.5,weight:.medium)]).width)+28)
+            group.addSubview(pill(title,action,NSRect(x:group.frame.width-16-w,y:rowY(index)+9,width:w,height:28),filled:filled))
+        }
+        let login=rendering && launchArgs.contains("--login-on") ? LoginState.on:LoginItem.state
+        row(2,t("row_login","Launch at login"),"",muted)
+        rowButton(2,login == .on ? t("login_on","On · turn off"):(login == .needsApproval ? t("login_approve","Allow in Settings"):t("login_off","Turn on")),#selector(toggleLogin),filled:false)
+        row(3,t("row_devices","Remembered phones"),"",muted)
+        let count=rendering ? (Int(argValue("--known") ?? "") ?? known.count):known.count
+        label(t("devices_count","{n}").replacingOccurrences(of:"{n}",with:"\(count)"),in:group,NSRect(x:16+half-60,y:rowY(3)+13,width:half+60-84,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),muted,.right)
+        rowButton(3,t("devices_manage","Manage"),#selector(showDevicesMenu(_:)),filled:false)
         // 5. How to use
         let tipTop=group.frame.minY-22
         label(t("how_title","HOW TO USE"),in:view,NSRect(x:inset+4,y:tipTop-16,width:W-inset*2-8,height:16),.systemFont(ofSize:11,weight:.medium),faint,.left)
@@ -980,6 +1180,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         }
         var m=m
         m["_secure"]=cl.secure
+        m["_ip"]=clientIP(cl.conn.endpoint)
         handle(m){ [weak self,weak cl] out in
             guard let self,let cl else{return}
             var out=out
@@ -1059,6 +1260,13 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 if case let .hostPort(host,_)=c.endpoint {who="\(host)"}
                 self.reply(c,json(self.pairAttempt(m,from:who)));return
             }
+            if method=="POST" && rawPath=="/known" {
+                // No key either: the answer depends only on which hardware address the request came from.
+                guard originOK,let size=Int(h["content-length"] ?? ""),size>0,size<2000 else{finished();self.reply(c,Data(),403);return}
+                if data[marker.upperBound...].count<size{self.read(c,data,t0,secure,finished);return}
+                finished()
+                self.knownLookup(from:self.clientIP(c.endpoint)){out in self.reply(c,json(out))};return
+            }
             guard method=="POST",rawPath=="/api",h["x-pair"]==self.key,originOK,
                   let size=Int(h["content-length"] ?? ""),size>0,size<250000 else{finished();self.reply(c,Data(),403);return}
             let body=data[marker.upperBound...]
@@ -1066,6 +1274,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             finished()
             guard var args=(try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any] else{self.reply(c,Data(),400);return}
             args["_secure"]=secure
+            args["_ip"]=self.clientIP(c.endpoint)
             self.handle(args){out in self.reply(c,json(out))}
         }
     }
@@ -1232,7 +1441,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             // `caps` is what the phone's browser reports: secure context, wake lock, service worker, display mode.
             let caps=(m["caps"] as? [String:Any]).map{String(String(decoding:json($0),as:UTF8.self).prefix(200))} ?? "-"
             vlog("hello ua=\(quoted(m["ua"] as? String ?? "",120)) page=\(m["page"] as? String ?? "-") reconnects=\(m["reconnects"] ?? "-") https=\(m["_secure"] ?? "-") caps=\(caps)")
-            reply(["ok":true,"st":state(),"hist":ended])
+            // Every authenticated hello refreshes (or creates) the record of the phone's hardware address.
+            rememberPhone(ip:m["_ip"] as? String ?? "",userAgent:m["ua"] as? String ?? ""){remembered in
+                reply(["ok":true,"st":self.state(),"hist":self.ended,"known":remembered])
+            }
         case "ping":
             var out:[String:Any]=["pong":m["t"] ?? 0,"rev":rev]
             if (m["rev"] as? Int) != rev {out["st"]=state()}
@@ -1275,6 +1487,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             if let w=m["win"] as? Int {fakeFront.win=w}
             if let tr=m["trusted"] as? Bool {fakeTrusted=tr}
             if let armed=m["armed"] as? Bool {fakeArmed=armed}
+            if let table=m["arp"] as? [String:String] {fakeArp=table}
+            if let mac=(m["forget"] as? String).flatMap(normalizeMAC) {known.removeAll{$0.mac==mac};saveKnown()}
             if let list=m["targets"] as? [[String:Any]] {fakeTargets=list}
             if let state=m["iterm"] as? String {fakeITerm=state}
             if let raw=m["itermRaw"] as? String {fakeITermRaw=raw}
@@ -1476,6 +1690,15 @@ func acquireInstanceLock(wait:Double)->Bool {
     _=text.withCString{write(fd,$0,strlen($0))}
     instanceLock=fd
     return true
+}
+if let want=argValue("--set-login") {
+    // Used once after installing, and handy for scripts: no window, no ports, no lock.
+    if want=="on" || want=="off" {
+        if let problem=LoginItem.set(want=="on") {print("failed: \(problem)")}
+    }
+    let state=LoginItem.state
+    print("launch at login: \(state == .on ? "enabled":(state == .needsApproval ? "requires approval in System Settings":"disabled"))")
+    exit(0)
 }
 if !rendering && !launchArgs.contains("--list-targets") {
     // After a restart the old copy may still be on its way out; otherwise a short grace is enough.
