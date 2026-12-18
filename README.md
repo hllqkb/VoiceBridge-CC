@@ -33,7 +33,7 @@
 
 ## 这是什么
 
-Mac上跑一个菜单栏小程序，在局域网里开一个网页。手机浏览器打开这个网页，直接用豆包、讯飞、微信输入法或系统键盘的语音说话，识别出的文字就会发到Mac并粘贴到当前光标处，没有云端，也没有账号。
+Mac上跑一个小程序，菜单栏和程序坞里都有它的图标，在局域网里开一个网页。手机浏览器打开这个网页，直接用豆包、讯飞、微信输入法或系统键盘的语音说话，识别出的文字就会发到Mac并粘贴到当前光标处，没有云端，也没有账号。
 
 原版的Windows代码还在仓库里，但没跟着改，新页面和它不兼容，Windows用户请用原版[VoiceBridge](https://github.com/diegoyleowu/VoiceBridge)。
 
@@ -101,6 +101,10 @@ Mac配对窗口和菜单栏菜单里都会显示链接和配对码，都能一�
 
 <img src="docs/screens/mac-window-login-devices-light.png" width="260" alt="配对窗口里的开机自动启动和常用设备">
 
+### 程序坞和Command+Tab
+
+VoiceBridge运行时程序坞里有图标，按Command+Tab也能切到，点程序坞图标会打开配对窗口。只想留在菜单栏的话，在菜单栏的麦克风菜单里取消勾选在程序坞显示，马上生效，下次打开也记得。VoiceBridge自己在最前面时，手机发来的字不会输入到它的窗口里，回车也不会按，手机上会提示你先切到要输入的窗口。
+
 ## 下载安装
 
 1. 去[Releases页面](https://github.com/hllqkb/VoiceBridge-CC/releases/latest)下载`VoiceBridge-CC-版本号-macos.zip`，解压后把`VoiceBridge.app`拖进应用程序文件夹。支持macOS 12及以上。
@@ -125,7 +129,7 @@ Mac配对窗口和菜单栏菜单里都会显示链接和配对码，都能一�
 ```bash
 git clone https://github.com/hllqkb/VoiceBridge-CC.git
 cd VoiceBridge-CC
-bash mac/build.sh 0.9.0
+bash mac/build.sh 0.9.1
 cp -R dist/VoiceBridge.app /Applications/
 open /Applications/VoiceBridge.app
 ```
@@ -135,7 +139,7 @@ open /Applications/VoiceBridge.app
 每次重新编译后ad-hoc签名都会变，辅助功能授权也会跟着失效。想让授权一直有效，可以在钥匙串里建一个自签名的代码签名证书，编译时用环境变量`VB_SIGN_ID`指定它：
 
 ```bash
-VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.9.0
+VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.9.1
 ```
 
 测试：
