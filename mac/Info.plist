@@ -18,8 +18,6 @@
 	<string>__VERSION__</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
-	<key>LSUIElement</key>
-	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>列出并切换 iTerm2 的标签页和分屏。 List and switch iTerm2 tabs and panes from your paired phone.</string>
 	<key>NSLocalNetworkUsageDescription</key>

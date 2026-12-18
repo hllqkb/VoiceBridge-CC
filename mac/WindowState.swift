@@ -43,3 +43,17 @@ func usableTopLeft(_ saved: CGPoint?, size: CGSize, screens: [CGRect]) -> CGPoin
     }
     return nil
 }
+
+/// Whether the app has a Dock icon and is in Command+Tab: on unless the user turned it
+/// off. A dry-run copy or a window render only with --dock, so tests never fill the Dock.
+func showsDockIcon(setting: Bool?, dryRun: Bool, rendering: Bool, dockFlag: Bool) -> Bool {
+    if dryRun || rendering { return dockFlag }
+    return setting ?? true
+}
+
+/// Becoming the active app (Command+Tab, clicking the Dock icon) opens the window, unless it
+/// is already up or the app was started quietly a moment ago: the system may activate a
+/// freshly launched app, and a quiet launch must not show a window.
+func shouldPresentOnActivate(windowVisible: Bool, now: Double, quietUntil: Double) -> Bool {
+    !windowVisible && now >= quietUntil
+}
