@@ -12,7 +12,7 @@ APP="$ROOT/dist/VoiceBridge.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-SOURCES=("$HERE/main.swift" "$HERE/EditPlan.swift" "$HERE/WindowState.swift" "$HERE/TLS.swift" "$HERE/Targets.swift")
+SOURCES=("$HERE/main.swift" "$HERE/EditPlan.swift" "$HERE/WindowState.swift" "$HERE/TLS.swift" "$HERE/Targets.swift" "$HERE/Devices.swift")
 # Target macOS 12 (the LSMinimumSystemVersion), not the build machine's own version.
 # VB_UNIVERSAL=1 builds for both Apple Silicon and Intel (the release build does this).
 if [ "${VB_UNIVERSAL:-0}" = "1" ]; then

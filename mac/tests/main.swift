@@ -1,5 +1,5 @@
 // Unit tests for EditPlan.swift and WindowState.swift.
-// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
+// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
 import Foundation
 
 var failures = 0
@@ -153,6 +153,38 @@ expect("iterm: tabs and panes", sessions.map { $0.tab } == [1, 2, 2, 1, 1] && se
 expect("iterm: current session marked", sessions.filter { $0.current }.map { $0.id } == ["S-2"])
 expect("iterm: empty name gets a placeholder, tabs in names kept", sessions[3].name == "-" && sessions[4].name == "name\twith\ttabs")
 expect("iterm: empty listing", parseITermSessions("").isEmpty && parseITermSessions("current\tS-1\n").isEmpty)
+
+// Remembered phones: hardware addresses, ARP output, labels, limits.
+expect("mac: pads and lowercases", normalizeMAC("A:B0:ab:23:C8:40") == "0a:b0:ab:23:c8:40")
+for bad in ["", "ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00", "01:00:5e:00:00:fb", "a:b:c:d:e", "a:b:c:d:e:f:1", "zz:00:00:00:00:00", "123:0:0:0:0:0", "(incomplete)"] {
+    expect("mac: rejects \(bad)", normalizeMAC(bad) == nil)
+}
+let arpOut = "? (192.168.1.1) at 0:11:22:33:44:55 on en0 ifscope [ethernet]\n? (192.168.1.23) at a:b0:ab:23:c8:40 on en0 ifscope [ethernet]\n? (192.168.1.24) at (incomplete) on en0 ifscope [ethernet]\n? (192.168.1.9) at 3c:22:fb:1:2:3 on en0 ifscope permanent [ethernet]\n? (192.168.1.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n"
+expect("arp: resolved entry", parseARP(arpOut, ip: "192.168.1.23") == "0a:b0:ab:23:c8:40")
+expect("arp: ip is matched whole, not as a prefix", parseARP(arpOut, ip: "192.168.1.2") == nil)
+expect("arp: incomplete entry", parseARP(arpOut, ip: "192.168.1.24") == nil)
+expect("arp: the Mac's own permanent entry", parseARP(arpOut, ip: "192.168.1.9") == nil)
+expect("arp: broadcast entry", parseARP(arpOut, ip: "192.168.1.255") == nil)
+expect("arp: no entry", parseARP("192.168.1.77 (192.168.1.77) -- no entry\n", ip: "192.168.1.77") == nil && parseARP("", ip: "10.0.0.1") == nil)
+expect("ip: private ranges only", isPrivateIPv4("10.1.2.3") && isPrivateIPv4("172.16.0.1") && isPrivateIPv4("172.31.255.9") && isPrivateIPv4("192.168.0.5")
+       && !isPrivateIPv4("172.32.0.1") && !isPrivateIPv4("8.8.8.8") && !isPrivateIPv4("192.168.1") && !isPrivateIPv4("fe80::1") && !isPrivateIPv4("192.168.1.300"))
+expect("fake arp: parsed", parseFakeARP("10.0.0.2=aa:bb:cc:dd:ee:01,10.0.0.3=aa:bb:cc:dd:ee:02") == ["10.0.0.2": "aa:bb:cc:dd:ee:01", "10.0.0.3": "aa:bb:cc:dd:ee:02"] && parseFakeARP("").isEmpty)
+expect("label: Android with model", deviceLabel(userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UQ1A) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36") == "Pixel 8 (Android)")
+expect("label: Android with reduced UA", deviceLabel(userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36") == "Android")
+expect("label: iPhone, Mac, unknown", deviceLabel(userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)") == "iPhone" && deviceLabel(userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)") == "Mac" && deviceLabel(userAgent: "") == "Phone")
+var devs = remembering([], mac: "aa:bb:cc:dd:ee:01", label: "Android", now: 100)
+devs = remembering(devs, mac: "aa:bb:cc:dd:ee:02", label: "iPhone", now: 200)
+devs = remembering(devs, mac: "aa:bb:cc:dd:ee:01", label: "Pixel 8 (Android)", now: 300)
+expect("devices: seen again moves to the front, keeps first seen, updates label", devs.map { $0.mac } == ["aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02"] && devs[0].firstSeen == 100 && devs[0].lastSeen == 300 && devs[0].label == "Pixel 8 (Android)")
+for i in 0..<30 { devs = remembering(devs, mac: String(format: "aa:bb:cc:dd:%02x:10", i), label: "x", now: 400 + Double(i)) }
+expect("devices: capped, oldest dropped", devs.count == knownDeviceLimit && !devs.contains { $0.mac == "aa:bb:cc:dd:ee:02" })
+expect("devices: dictionary round trip", KnownDevice(devs[0].dictionary) == devs[0] && KnownDevice(["mac": "ff:ff:ff:ff:ff:ff", "label": "x", "first": 1.0, "last": 2.0]) == nil)
+var limiter = MissLimiter(limit: 3, window: 60, lock: 30)
+expect("limiter: locks on the third miss within the window", !limiter.miss(now: 0) && !limiter.miss(now: 10) && limiter.miss(now: 20) && limiter.waitTime(now: 25) == 25 && limiter.waitTime(now: 51) == 0)
+expect("limiter: old misses expire", !limiter.miss(now: 100) && !limiter.miss(now: 170) && !limiter.miss(now: 180) && limiter.miss(now: 190))
+let agent = launchAgentPlist(label: "x.login", bundlePath: "/Applications/A & B.app")
+expect("launch agent: opens the bundle quietly at login, escapes the path", agent.contains("<string>/Applications/A &amp; B.app</string>") && agent.contains("<string>--quiet</string>") && agent.contains("<key>RunAtLoad</key>")
+       && (try? PropertyListSerialization.propertyList(from: Data(agent.utf8), format: nil)) != nil)
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
