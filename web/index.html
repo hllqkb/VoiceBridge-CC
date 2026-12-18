@@ -227,6 +227,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 <div class="item"><div class="t"><b data-i="awake"></b><small id="awakeSub"></small></div><button class="switch" id="awakeSwitch" role="switch"></button></div>
 <div class="item"><div class="t"><b data-i="reconnectTitle"></b><small data-i="reconnectSub"></small></div><button class="btn" id="reconnect" data-i="reconnectNow"></button></div>
 <div class="item"><div class="t"><b data-i="restartTitle"></b><small id="restartSub"></small></div><button class="btn round" id="restart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button></div>
+<div class="item"><div class="t"><b data-i="knownTitle"></b><small id="knownSub"></small></div></div>
 <div class="item"><div class="t"><b data-i="repair"></b><small data-i="repairHint"></small></div><button class="btn" id="repairBtn" data-i="repairBtn"></button></div>
 </div>
 <h3 data-i="gGeneral"></h3>
@@ -265,6 +266,7 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  switched:'已切换到 {arg}',switch_stale:'窗口有变化，列表已刷新，请再点一次',switch_gone:'这个应用或窗口已经不在了，列表已刷新',switch_no_ax:'电脑未开启辅助功能，不能切换到指定窗口',switch_denied:'电脑没有允许控制 iTerm2',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
  autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
+ knownTitle:'免配对码重连',knownYes:'电脑已记住这台手机。地址变了或换成 https，也会自动连上，不用再输配对码。Android 每个 Wi-Fi 用不同的网卡地址，所以每个新 Wi-Fi 要配对一次。同一 Wi-Fi 上有人伪造这个网卡地址，也能连上；可在电脑菜单的常用设备里忘记',knownNo:'电脑这次没能认出这台手机的网卡地址，所以没有记住它。之后地址变了需要再配对一次',
  connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
  pairTitle:'连接电脑',pairLead:'输入电脑上显示的 6 位配对码',pairGo:'连接',pairCancel:'返回',pairStep1:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对',pairStep2:'把窗口里的配对码输入到上面',pairAlt:'也可以直接用手机扫窗口里的二维码。',
  pairChecking:'正在连接',pairNet:'连不上电脑，请确认手机和电脑在同一个 Wi-Fi',pair_wrong:'配对码不对，还可以再试 {n} 次',pair_locked:'错误次数太多，请 {n} 秒后再试',pair_closed:'请先在电脑上打开配对窗口，再输入配对码',restartTitle:'重启电脑端',restartSub:'连接或输入不正常时试试。配对和设置都会保留',restartGoing:'正在重启，稍后会自动连上',restartDone:'已重启并重新连上',restartLate:'还没等到电脑端回来，请看一下电脑上的 VoiceBridge 是否在运行',restartOffline:'还没连上电脑，没法从手机重启',reconnectTitle:'重新连接',reconnectSub:'连接卡住时，手动重连一次',reconnectNow:'重连',
@@ -294,6 +296,7 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  switched:'Switched to {arg}',switch_stale:'The windows changed; the list was refreshed, tap again',switch_gone:'That app or window is gone; the list was refreshed',switch_no_ax:'Accessibility is off on the computer, so a single window cannot be chosen',switch_denied:'The computer does not allow controlling iTerm2',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
  autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
+ knownTitle:'Reconnect without the code',knownYes:'The computer remembers this phone. If the address changes or you switch to https, it connects by itself without the pairing code. Android uses a different hardware address on each Wi-Fi, so each new Wi-Fi needs one pairing. Someone on the same Wi-Fi who copies that address could connect too; forget the phone under Remembered phones in the computer menu',knownNo:'The computer could not tell this phone\'s hardware address this time, so it is not remembered. After an address change it has to be paired again',
  connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
  pairTitle:'Connect to your computer',pairLead:'Enter the 6-digit pairing code shown on the computer',pairGo:'Connect',pairCancel:'Back',pairStep1:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone',pairStep2:'Type the pairing code from that window above',pairAlt:'You can also scan the QR code in that window.',
  pairChecking:'Connecting',pairNet:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi',pair_wrong:'Wrong code, {n} tries left',pair_locked:'Too many wrong tries, wait {n} seconds',pair_closed:'Open the pairing window on the computer first, then enter the code',restartTitle:'Restart the computer app',restartSub:'Try this when connecting or typing misbehaves. Pairing and settings are kept',restartGoing:'Restarting; it reconnects by itself in a moment',restartDone:'Restarted and connected again',restartLate:'The computer app has not come back yet; check that VoiceBridge is running on the computer',restartOffline:'Not connected, so it cannot be restarted from the phone',reconnectTitle:'Reconnect',reconnectSub:'Use this if the connection seems stuck',reconnectNow:'Reconnect',
@@ -428,7 +431,7 @@ function openSocket(){
   if(connectMs>1000)note('ws_connect_slow',{ms:connectMs});
   wsRequest({a:'hello',key,ua:navigator.userAgent,page:PAGE_TAG,reconnects,caps:caps()},4000).then(r=>{
    if(r.code==='rescan'){rescan=true;kill('rescan');return}
-   wsFails=0;up('ws');onHello(r);
+   wsFails=0;knownAsked=false;up('ws');onHello(r);
   }).catch(()=>kill('hello_timeout'));
  };
  s.onmessage=e=>{
@@ -509,7 +512,7 @@ function tick(){
  if(document.hidden)return;
  const now=performance.now();
  expireEnters();
- if(!key||rescan){updateConn();return}
+ if(!key||rescan){askKnown();updateConn();return}
  if(wantPair)renderPair();
  if(link===null){
   if(!ws&&!pend.size&&!retryTimer)scheduleRetry();
@@ -528,6 +531,7 @@ function tick(){
  updateConn();renderPending();
 }
 function onHello(r){
+ if(typeof r.known==='boolean')helloKnown=r.known;
  if(r.st&&r.st.page&&PAGE_TAG.length===8&&r.st.page!==PAGE_TAG&&!box.value&&!Q.length){
   // The app was updated: load the new page once.
   let done='';try{done=sessionStorage.getItem('reloaded')||''}catch{}
@@ -962,8 +966,27 @@ el('switcher').addEventListener('click',e=>{if(e.target===el('switcher'))openSwi
 // ---- Pairing by code -----------------------------------------------------------------
 let wantPair=false,pairBusy=false,pairLockUntil=0,pairNote='';
 const codeBox=el('code');
+// A phone the computer remembers gets its key back without the code: asked once whenever the
+// page has no usable key (new address, http <-> https, cleared storage). See Devices.swift on the Mac.
+let knownBusy=false,knownAsked=false,helloKnown=null;
+async function askKnown(){
+ if(knownBusy||knownAsked||(key&&!rescan))return;
+ knownBusy=knownAsked=true;renderPair();
+ let r=null;
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),3000);
+ try{const res=await fetch('/known',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}',signal:c.signal});if(res.ok)r=await res.json()}catch{}
+ clearTimeout(timer);knownBusy=false;
+ if(r&&r.ok&&r.key){
+  key=r.key;try{localStorage.setItem('key',key)}catch{}
+  rescan=false;wantPair=false;attempts=0;wsFails=0;downSince=performance.now();
+  note('known_device',{});
+  if(!ws&&!pend.size)openSocket();
+ }
+ updateConn();
+}
 function renderPair(){
- const need=!key||rescan||wantPair;
+ // While the computer is being asked, keep the code screen back: it may not be needed.
+ const need=(!key||rescan||wantPair)&&!knownBusy;
  el('pairView').hidden=!need;el('app').hidden=need;
  el('pairCancel').hidden=!(wantPair&&key&&!rescan);
  const left=Math.ceil((pairLockUntil-Date.now())/1000);
@@ -1024,6 +1047,7 @@ function renderSettings(){
  el('awakeSwitch').setAttribute('aria-checked',keepAwake&&canWake?'true':'false');el('awakeSwitch').setAttribute('aria-label',S.awake);el('awakeSwitch').disabled=!canWake;
  el('awakeSub').textContent=!canWake?S.awakeNeed:!keepAwake?S.awakeOff:wlState.startsWith('fail')?S.awakeFail:S.awakeOn;
  renderPhraseEditor();renderRestart();
+ el('knownSub').textContent=helloKnown===false?S.knownNo:helloKnown?S.knownYes:'';el('knownSub').closest('.item').hidden=helloKnown===null;
  const clip=!st||st.clip!==false;el('clipSwitch').setAttribute('aria-checked',clip?'true':'false');el('clipSwitch').setAttribute('aria-label',S.clipRestore);el('clipSwitch').disabled=!link;
  el('ver').textContent=APP_VERSION;
  el('diagSub').textContent=S.diagSub.replace('{n}',reconnects).replace('{m}',diag.length);
@@ -1080,6 +1104,6 @@ function applyLang(){
 // ---- Start -------------------------------------------------------------------------
 if(live)sessBox.value=live.text;
 applyLang();grow(box);
-openSocket();
+if(key)openSocket();else askKnown();
 setInterval(tick,1000);
 </script></body></html>
