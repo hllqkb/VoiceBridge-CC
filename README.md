@@ -11,7 +11,7 @@
 <table>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/screens/11-quick-phrases-light.png" width="260" alt="手机主界面"><br>
+      <img src="docs/screens/17-main-sent-light.png" width="260" alt="手机主界面"><br>
       <sub>手机主界面</sub>
     </td>
     <td align="center" valign="top">
@@ -41,8 +41,8 @@ Mac上跑一个菜单栏小程序，在局域网里开一个网页。手机浏�
 
 | 功能 | 原版VoiceBridge | VoiceBridge-CC |
 | --- | --- | --- |
-| 发送 | 要手点输入到电脑 | 停顿0.5、0.8、1.2、2秒自动发，可关 |
-| 改已发出的字 | 不能 | 在手机上直接改，约0.3秒电脑同步 |
+| 发送 | 点输入到电脑，发完输入框清空 | 点输入到电脑，发完字留在输入框里 |
+| 改已发出的字 | 不能 | 在同一个框里改，点按钮只同步改动 |
 | 连接 | 每秒新建连接，抖一下就提示连Wi-Fi | WebSocket长连接，心跳重连，断线排队补发 |
 | 重启后多久能连 | 约30秒 | 1秒内 |
 | 配对 | 只能扫码 | 扫码或手输6位配对码 |
@@ -59,17 +59,21 @@ Mac上跑一个菜单栏小程序，在局域网里开一个网页。手机浏�
 
 ### 在手机上改已发出的字
 
-发出去的文字会留在输入框下方的正在编辑框里，Mac端算出改动后会自动按方向键和退格键删掉旧字、粘贴新字。用输入法一键清空正在编辑框，电脑上这段字也会一起删掉，接着说的话还会进同一段。按回车发送、点结束本段、切换窗口或10分钟不动，这一段就会归入只读历史，历史里的内容可以复制或放回输入框。
+说完点输入到电脑，字会输入到电脑，也会留在输入框里。要改就直接在这个框里改，或者接着说，这时按钮变成更新到电脑，点一下，Mac端会自动按方向键和退格键删掉旧字、粘贴新字，只改有变化的部分。用输入法一键清空输入框再点按钮，电脑上这段字也会一起删掉。
+
+点发送（回车）会先把没发的改动同步过去，再在电脑上按回车，然后输入框清空，这一段进入只读历史。点结束本段、切换窗口或10分钟不动，这一段也会结束，没发出去的字会留在输入框里，不会丢。历史里的内容可以复制或放回输入框。
+
+<img src="docs/screens/18-main-unsent-light.png" width="260" alt="改了还没发送时的输入框">
 
 ### 常用语
 
 默认带三条短句（继续、可以归档吗、好的，开干），长按短句只会放进输入框，不会直接发出去。在设置面板的输入分组里可以增删短句、改字和调顺序。短句列表存在电脑上，换一部手机打开也还在。
 
-<img src="docs/screens/08-settings-light.png" width="260" alt="设置面板">
+<img src="docs/screens/19-settings-light.png" width="260" alt="设置面板">
 
 ### 切换窗口
 
-点页面右上角显示当前程序名的按钮会列出电脑上开着的程序和窗口，点哪个就切到哪个，最小化的窗口会先恢复。第一次切iTerm2标签页或分屏时，要在电脑系统设置的隐私与安全性、自动化里允许VoiceBridge控制iTerm2，没允许就只能切到窗口这一层。切换后正在编辑的那一段会自动结束。
+点页面右上角显示当前程序名的按钮会列出电脑上开着的程序和窗口，点哪个就切到哪个，最小化的窗口会先恢复。第一次切iTerm2标签页或分屏时，要在电脑系统设置的隐私与安全性、自动化里允许VoiceBridge控制iTerm2，没允许就只能切到窗口这一层。切换后当前这一段会自动结束。
 
 ### 可选的https
 
@@ -121,7 +125,7 @@ Mac配对窗口和菜单栏菜单里都会显示链接和配对码，都能一�
 ```bash
 git clone https://github.com/hllqkb/VoiceBridge-CC.git
 cd VoiceBridge-CC
-bash mac/build.sh 0.8.0
+bash mac/build.sh 0.9.0
 cp -R dist/VoiceBridge.app /Applications/
 open /Applications/VoiceBridge.app
 ```
@@ -131,7 +135,7 @@ open /Applications/VoiceBridge.app
 每次重新编译后ad-hoc签名都会变，辅助功能授权也会跟着失效。想让授权一直有效，可以在钥匙串里建一个自签名的代码签名证书，编译时用环境变量`VB_SIGN_ID`指定它：
 
 ```bash
-VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.8.0
+VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.9.0
 ```
 
 测试：
@@ -143,6 +147,8 @@ dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48700 &
 node mac/tests/protocol.mjs <电脑的局域网IP>:48700
 NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/VoiceBridge-dryrun/ca.crt" node mac/tests/https.mjs <电脑的局域网IP>:48700
 node mac/tests/switcher.mjs <电脑的局域网IP>:48700
+# 手机页面测试，要装Google Chrome，或者用环境变量CHROME指定浏览器
+node mac/tests/page.mjs <电脑的局域网IP>:48700
 # 常用设备测试要一个锁定时间短的dry-run实例
 dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48760 --lockout-seconds 3 &
 NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/VoiceBridge-dryrun/ca.crt" node mac/tests/known.mjs <电脑的局域网IP>:48760
