@@ -120,6 +120,20 @@ expect('edit to empty: backspace only, entry stays open and empty', r.ok === tru
 r = await call(ws, {a: 'paste', id: id(), text: '接着说'});
 expect('dictating continues in the same entry', r.ok === true && r.st.sess.sid === liveSid && r.st.sess.text === '接着说');
 
+// 10. VoiceBridge's own window in front (it has a Dock icon): nothing typed, nothing pressed, nothing copied.
+await reset({pid: 4300, name: 'VoiceBridge', bid: 'io.github.diegoyleowu.VoiceBridge'});
+r = await call(ws, {a: 'status'});
+expect('own window in front: status says so', r.code === 'self_front' && r.ready === false && r.target === 'VoiceBridge', JSON.stringify(r).slice(0, 200));
+at = logSize();
+r = await call(ws, {a: 'paste', id: id(), text: 'not into myself'});
+expect('own window in front: paste refused, no session', !r.ok && r.code === 'self_front' && !r.st.sess, JSON.stringify(r).slice(0, 200));
+r = await call(ws, {a: 'enter', id: id(), sid: '', text: 'nor this'});
+const own = await call(ws, {a: 'enter', id: id(), sid: ''});
+await pause(100);
+log = logSince(at);
+expect('own window in front: Enter refused, with or without a draft', r.code === 'self_front' && own.code === 'self_front' && !own.ok);
+expect('own window in front: no keys, no clipboard', !/DRY .* keys:/.test(log) && !/clipboard only/.test(log), log.slice(0, 300));
+
 await reset();
 ws.close();
 console.log(`${passed} passed, ${failed} failed`);

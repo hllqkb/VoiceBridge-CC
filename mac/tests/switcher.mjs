@@ -25,6 +25,7 @@ const targets = [
   { pid: 4242, name: 'DryRunApp', bid: 'test.dryrun.app', windows: [{ title: 'main.swift' }, { title: SECRET, min: true }] },
   { pid: 5001, name: 'Slack', bid: 'com.tinyspeck.slackmacgap', windows: [{ title: 'general' }] },
   { pid: 6001, name: 'iTerm2', bid: 'com.googlecode.iterm2', windows: [{ title: 'claude' }, { title: 'logs' }] },
+  { pid: 7001, name: 'VoiceBridge', bid: 'io.github.diegoyleowu.VoiceBridge', windows: [{ title: 'VoiceBridge' }] },
 ];
 const raw = 'current\tS-2\n101\t1\tS-1\tclaude: search rank\n101\t2\tS-2\tclaude: voicebridge\n101\t2\tS-3\ttail -f log\n102\t1\tS-4\tzsh\n';
 
@@ -36,7 +37,7 @@ await ws.req({ a: 'debug', pid: 4242, name: 'DryRunApp', bid: 'test.dryrun.app',
 await ws.req({ a: 'new', id: nid() });
 
 r = await ws.req({ a: 'targets' });
-ok('lists apps with the current one marked', r.ok && r.ax === true && r.apps.map(a => a.name).join() === 'DryRunApp,Slack,iTerm2' && r.apps[0].front && !r.apps[1].front, r);
+ok('lists apps with the current one marked, never VoiceBridge itself', r.ok && r.ax === true && r.apps.map(a => a.name).join() === 'DryRunApp,Slack,iTerm2' && r.apps[0].front && !r.apps[1].front, r);
 const dry = r.apps[0], slack = r.apps[1], iterm = r.apps[2];
 ok('windows by title, minimized flagged, current marked', dry.windows.length === 2 && dry.windows[0].title === 'main.swift' && dry.windows[0].cur === true && dry.windows[1].min === true && dry.windows[1].cur === false, dry.windows);
 ok('iTerm2 sessions with window, tab and pane', iterm.iterm === 'ok' && iterm.sessions.length === 4 && iterm.sessions[2].name === 'tail -f log' && iterm.sessions[2].win === 1 && iterm.sessions[2].tab === 2 && iterm.sessions[2].pane === 2 && iterm.sessions[2].panes === 2, iterm.sessions);
