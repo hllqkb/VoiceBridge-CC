@@ -38,6 +38,15 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .composer{padding:16px 16px 14px}
 /* Fixed height: long text scrolls inside the box instead of pushing the buttons down. */
 #draft{height:118px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 0}
+/* Where the text in the box stands: on the computer, changed since, or on its way */
+.segline{display:flex;align-items:center;gap:8px;min-height:30px;margin:8px 0 -4px;font-size:13px;line-height:1.45;color:var(--muted)}
+.segline i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.segline.dirty i,.segline.sending i{background:var(--wait)}
+.segline.dirty span{color:var(--wait)}
+.segline.held i{background:var(--faint)}
+.segline span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.segline.held span{white-space:normal}
+.segline .link{flex:none;min-height:30px;margin-right:-6px;font-size:13px}
 .tools{display:flex;align-items:center;gap:6px;margin:10px 0 12px}
 .tools small{flex:1;color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums;padding-left:2px}
 .chip{height:34px;padding:0 13px;border-radius:999px;background:var(--sunken);color:var(--muted);font-size:13px}
@@ -58,7 +67,7 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 #msg{min-height:21px;margin:10px 6px 0;color:var(--muted);font-size:13.5px;line-height:1.5}
 #msg.good{color:var(--ok)}#msg.note{color:var(--wait)}
 
-/* 3. What is on the computer: live entry first, ended entries below */
+/* 3. Enters still on their way, then ended entries */
 .sec{margin-top:26px}
 #liveSec{margin-top:14px}
 .sec-head{display:flex;align-items:center;gap:10px;margin:0 6px 10px}
@@ -72,10 +81,6 @@ h2{font:600 18px/1.3 var(--serif);margin:0;flex:1}
 .badge{display:inline-flex;align-items:center;gap:6px;flex:none;height:24px;padding:0 10px;border-radius:999px;font-size:12px;background:var(--sunken);color:var(--muted)}
 .badge.live{background:var(--ok-soft);color:var(--ok)}
 .badge.live:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-#sess{font-size:17px;max-height:168px;min-height:28px;overflow-y:auto;overscroll-behavior:contain}
-/* The live entry is one line until opened: badge, the start of the text, and Open. */
-/* The live entry is always an editable text area: one tap puts the caret in it. */
-.entry.live .meta{margin:0 0 6px}
 .entry .foot{display:flex;align-items:center;gap:4px;margin-top:8px;border-top:1px solid var(--line);min-height:42px}
 .entry .foot small{flex:1;color:var(--faint);font-size:12.5px}
 .entry.ended{background:transparent;box-shadow:none}
@@ -176,19 +181,15 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 <div id="app">
 <section class="card composer" id="composer">
 <textarea id="draft" dir="auto" rows="3" autocapitalize="off"></textarea>
+<div class="segline" id="segLine" hidden><i></i><span id="segText" role="status"></span><button class="link" id="endSession" data-i="endSession"></button></div>
 <div class="tools"><small id="count"></small><button class="chip" id="undo" data-i="undo"></button><button class="chip" id="clear" data-i="clear"></button><button class="chip" id="newline" data-i="newline"></button></div>
-<div class="actions"><button class="big" id="paste" data-i="paste" disabled></button><button class="big" id="send" data-i="send" disabled></button></div>
+<div class="actions"><button class="big" id="paste" disabled></button><button class="big" id="send" data-i="send" disabled></button></div>
 </section>
 <div class="phrases" id="phrases" hidden></div>
 <p id="msg" role="status"></p>
 
 <section class="sec" id="liveSec">
 <ul id="pending" hidden></ul>
-<div class="card entry live" id="liveCard" hidden>
-<div class="meta"><span class="badge live" data-i="liveBadge"></span><span class="app" id="liveApp"></span></div>
-<textarea id="sess" dir="auto" rows="1" autocapitalize="off"></textarea>
-<div class="foot"><small id="sync"></small><button class="link" id="endSession" data-i="endSession"></button></div>
-</div>
 </section>
 <section class="sec" id="histSec" hidden>
 <div class="sec-head"><h2 data-i="histTitle"></h2><button class="link" id="clearHist" data-i="clearHist"></button></div>
@@ -209,8 +210,6 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 <div class="sheet-head"><h2 data-i="settings"></h2><button class="done" id="closeSettings" data-i="done"></button></div>
 <h3 data-i="gInput"></h3>
 <div class="group">
-<div class="item"><div class="t"><b data-i="autoSend"></b><small data-i="autoSendSub"></small></div><button class="switch" id="autoSwitch" role="switch"></button></div>
-<div class="item stack" id="delayItem"><div class="t"><b data-i="delay"></b></div><div class="seg" id="delaySeg"><button data-ms="500">0.5</button><button data-ms="800">0.8</button><button data-ms="1200">1.2</button><button data-ms="2000">2</button></div></div>
 <div class="item"><div class="t"><b data-i="clipRestore"></b><small data-i="clipRestoreSub"></small></div><button class="switch" id="clipSwitch" role="switch"></button></div>
 </div>
 <div class="group" style="margin-top:10px">
@@ -245,17 +244,18 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 <script>
 // ---- Strings (zh and en; every other phone language falls back to en) -----------
 const L={
-zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤销',clear:'清空',newline:'换行',paste:'输入到电脑',send:'发送 (回车)',
- hint:'先点选电脑上的目标输入框，再按手机键盘上的麦克风说话。说完停顿一下，文字会自动输入到电脑。输入后，输入框下面会出现正在编辑的这段文字，点一下就能改，电脑同步更新。切换窗口或发送后，这段文字进入历史，不能再改。',
- liveTitle:'电脑上的文字',histTitle:'历史',helpTitle:'怎么用',macAddr:'电脑地址',clipRestore:'粘贴后恢复电脑剪贴板',clipRestoreSub:'输入完成约 1 秒后，把电脑上原来复制的内容放回去',
+zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤销',clear:'清空',newline:'换行',paste:'输入到电脑',update:'更新到电脑',send:'发送 (回车)',
+ hint:'先点选电脑上的目标输入框，再按手机键盘上的麦克风说话。说完点输入到电脑，文字会输入到电脑，也会留在输入框里。要改就直接在这个框里改，或者接着说，再点更新到电脑，电脑上只改有变化的部分。点发送 (回车) 会先把改动同步到电脑，再按回车，这一段进入历史，输入框清空。切换窗口、点结束本段或 10 分钟不动，这一段也会结束。',
+ histTitle:'历史',helpTitle:'怎么用',macAddr:'电脑地址',clipRestore:'粘贴后恢复电脑剪贴板',clipRestoreSub:'输入完成约 1 秒后，把电脑上原来复制的内容放回去',
  connecting:'连接中',reconnecting:'重连中',offline:'未连接',connected:'已连接',needScan:'未配对',unit:' 字',
  scan:'请输入配对码，或扫描电脑上的二维码',rescan:'配对已失效，请重新输入配对码，或重新扫码',
  retrying:'连接不稳，正在重连。可以继续说，恢复后会自动送达。',
  sameWifi:'连不上电脑。请确认手机和电脑在同一个 Wi-Fi，并且电脑上的 VoiceBridge 在运行。',
- liveBadge:'正在编辑',endSession:'结束本段',synced:'已与电脑同步',syncing:'同步中',liveHint:'直接修改，电脑同步更新',
+ endSession:'结束本段',segOn:'已在电脑上',segDirty:'有改动未发送',segSending:'正在发送',segWaiting:'待送达，连上电脑后发送',segEmpty:'电脑上这段已删掉',
+ segHeld:'这段 10 分钟没动，已结束并放进历史。点输入框开始新的一段',upToDate:'已是最新',keptDraft:'这一段已结束，没发送的文字留在输入框里',editBack:'改动没能同步到电脑，文字已放回输入框',
  clearHist:'清空',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',
  r_switched:'已结束 · 窗口已切换',r_window:'已结束 · 窗口已切换',r_entered:'已结束 · 已发送',r_manual:'已结束',r_idle:'已结束 · 超时',r_restart:'已结束',r_copied:'仅复制到电脑',ended:'已结束',
- waiting:'待送达',waitingEnter:'待回车',staleBack:'有文字超过 90 秒没能送达，已放回输入框。',enterDropped:'回车 15 秒内没能送达，已取消。',enterDroppedText:'回车 15 秒内没能送达，已取消，文字已放回输入框。',
+ waitingEnter:'待回车',staleBack:'有文字超过 90 秒没能送达，已取消，没有输入到电脑。',enterDropped:'回车 15 秒内没能送达，已取消。',enterDroppedText:'回车 15 秒内没能送达，已取消，文字已放回输入框。',
  enterQueued:'还没连上电脑，连上后会按回车（15 秒内有效）',
  enter_no_ax:'电脑未开启辅助功能，没法按回车',enter_blocked:'电脑当前是 {arg}，不往这里按回车',copiedToo:'，文字已复制到电脑',
  phrTitle:'快捷短语',phrSub:'点一下：输入到电脑并回车。长按：放进输入框，不发送',add:'添加',phrNew:'新短语',phrUp:'上移',phrDown:'下移',phrDel:'删除',phrInserted:'已放进输入框',phraseDropped:'短语 15 秒内没能送达，已取消。',
@@ -265,7 +265,6 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  swTab:'窗口 {w} · 标签 {t}',swPane:' · 分屏 {p}',swAsk:'还可以列出 iTerm2 的每个标签页和分屏。需要在电脑上允许一次。',swAskBtn:'去电脑上允许',swAsking:'请看电脑屏幕，在弹出的提示里点允许',swDenied:'电脑没有允许 VoiceBridge 控制 iTerm2，所以只能切换到窗口。要列出标签页和分屏，请在电脑上打开：系统设置 > 隐私与安全性 > 自动化 > VoiceBridge，打开 iTerm2。',
  switched:'已切换到 {arg}',switch_stale:'窗口有变化，列表已刷新，请再点一次',switch_gone:'这个应用或窗口已经不在了，列表已刷新',switch_no_ax:'电脑未开启辅助功能，不能切换到指定窗口',switch_denied:'电脑没有允许控制 iTerm2',
  settings:'设置',done:'完成',gInput:'输入',gConn:'连接',gGeneral:'通用',gDiag:'诊断',
- autoSend:'说完自动输入到电脑',autoSendSub:'关闭后，需要手动点输入到电脑',delay:'停顿多少秒后输入',
  knownTitle:'免配对码重连',knownYes:'电脑已记住这台手机。地址变了或换成 https，也会自动连上，不用再输配对码。Android 每个 Wi-Fi 用不同的网卡地址，所以每个新 Wi-Fi 要配对一次。同一 Wi-Fi 上有人伪造这个网卡地址，也能连上；可在电脑菜单的常用设备里忘记',knownNo:'电脑这次没能认出这台手机的网卡地址，所以没有记住它。之后地址变了需要再配对一次',
  connState:'连接状态',target:'电脑当前窗口',repair:'重新配对',repairHint:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对。可以扫码，也可以输入窗口里的 6 位配对码',repairBtn:'输入配对码',
  pairTitle:'连接电脑',pairLead:'输入电脑上显示的 6 位配对码',pairGo:'连接',pairCancel:'返回',pairStep1:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对',pairStep2:'把窗口里的配对码输入到上面',pairAlt:'也可以直接用手机扫窗口里的二维码。',
@@ -273,19 +272,20 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  language:'语言',version:'版本',diagTitle:'连接记录',diagSub:'本次重连 {n} 次，待上传 {m} 条',viaWs:'长连接',viaHttp:'备用通道',none:'无',
  will_paste:'将输入到 {arg}',no_autopaste:'当前窗口不支持自动粘贴，文字会复制到电脑，请在电脑上按 Command+V',no_ax:'电脑未开启辅助功能，文字会复制到电脑，请在电脑上按 Command+V',
  pasted:'已输入到 {arg}',copied:'已复制到电脑，请在电脑上按 Command+V',edited:'修改已同步到 {arg}',enter_pressed:'已按回车',session_closed:'已结束本段，之后的文字另起一段',
- expired:'没有可发送的文字，或窗口已切换',closed:'这段文字已结束，修改不会再同步到电脑',conflict:'电脑上的文字有变化，已重新同步',interrupted:'电脑切换了窗口，操作已中止',
+ expired:'没有可发送的文字，或窗口已切换',conflict:'电脑上的文字有变化，请再点一次更新到电脑',interrupted:'电脑切换了窗口，操作已中止',
  split_text:'文字太长，请分段输入',clipboard_busy:'剪贴板忙，请重试',invalid:'请求无效',bad_action:'无效操作'},
-en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',undo:'Undo',clear:'Clear',newline:'New line',paste:'Type on computer',send:'Send (Enter)',
- hint:'Click the target input box on the computer, then use the mic on your phone keyboard. After a short pause the text is typed on the computer. The text then shows up below the input box as Editing: tap it to fix the text and the computer follows. Once you switch windows or send, the entry moves to History and can no longer be edited.',
- liveTitle:'On your computer',histTitle:'History',helpTitle:'How it works',macAddr:'Computer address',clipRestore:'Restore computer clipboard after typing',clipRestoreSub:'About a second after typing, what you had copied on the computer is put back',
+en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',undo:'Undo',clear:'Clear',newline:'New line',paste:'Send to computer',update:'Update computer',send:'Send (Enter)',
+ hint:'Click the target input box on the computer, then use the mic on your phone keyboard. Tap Send to computer: the text is typed on the computer and stays in the box. To fix it or add more, edit the same box or keep talking, then tap Update computer; only what changed is retyped. Send (Enter) syncs your changes first, then presses Enter; the entry moves to History and the box is emptied. Switching windows, End entry, or 10 idle minutes also end the entry.',
+ histTitle:'History',helpTitle:'How it works',macAddr:'Computer address',clipRestore:'Restore computer clipboard after typing',clipRestoreSub:'About a second after typing, what you had copied on the computer is put back',
  connecting:'Connecting',reconnecting:'Reconnecting',offline:'Not connected',connected:'Connected',needScan:'Not paired',unit:' chars',
  scan:'Enter the pairing code or scan the QR code on your computer',rescan:'Pairing expired. Enter the pairing code or scan the QR code again.',
  retrying:'Connection is unstable, reconnecting. Keep talking; your text will be delivered when it is back.',
  sameWifi:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi and VoiceBridge is running.',
- liveBadge:'Editing',endSession:'End entry',synced:'In sync with computer',syncing:'Syncing',liveHint:'Edit here, the computer follows',
+ endSession:'End entry',segOn:'On the computer',segDirty:'Changes not sent',segSending:'Sending',segWaiting:'Queued until the computer is reachable',segEmpty:'Deleted on the computer',
+ segHeld:'Ended after 10 idle minutes and moved to History. Tap the box to start a new entry',upToDate:'Already up to date',keptDraft:'That entry ended; your unsent text stays in the box',editBack:'The change could not reach the computer; the text is back in the box',
  clearHist:'Clear',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',
  r_switched:'Ended · window changed',r_window:'Ended · window changed',r_entered:'Ended · sent',r_manual:'Ended',r_idle:'Ended · timed out',r_restart:'Ended',r_copied:'Copied only',ended:'Ended',
- waiting:'Queued',waitingEnter:'Enter queued',staleBack:'Some text could not be delivered for 90 seconds and is back in the input box.',enterDropped:'Enter could not be delivered within 15 seconds and was cancelled.',enterDroppedText:'Enter could not be delivered within 15 seconds and was cancelled; the text is back in the input box.',
+ waitingEnter:'Enter queued',staleBack:'Some text could not be delivered for 90 seconds and was cancelled; nothing was typed.',enterDropped:'Enter could not be delivered within 15 seconds and was cancelled.',enterDroppedText:'Enter could not be delivered within 15 seconds and was cancelled; the text is back in the input box.',
  enterQueued:'Not connected yet; Enter is pressed once connected (within 15 seconds)',
  enter_no_ax:'Accessibility is off on the computer, so Enter cannot be pressed',enter_blocked:'The computer is on {arg}; Enter is not pressed there',copiedToo:'; the text was copied to the computer',
  phrTitle:'Quick phrases',phrSub:'Tap: type on the computer and press Enter. Long press: put it in the input box without sending',add:'Add',phrNew:'New phrase',phrUp:'Move up',phrDown:'Move down',phrDel:'Delete',phrInserted:'Added to the input box',phraseDropped:'A phrase could not be delivered within 15 seconds and was cancelled.',
@@ -295,7 +295,6 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  swTab:'Window {w} · tab {t}',swPane:' · pane {p}',swAsk:'iTerm2 tabs and split panes can be listed too. This needs to be allowed once on the computer.',swAskBtn:'Allow on the computer',swAsking:'Look at the computer screen and click Allow in the prompt',swDenied:'The computer does not let VoiceBridge control iTerm2, so only its windows are listed. To list tabs and panes, open System Settings > Privacy & Security > Automation > VoiceBridge on the computer and switch iTerm2 on.',
  switched:'Switched to {arg}',switch_stale:'The windows changed; the list was refreshed, tap again',switch_gone:'That app or window is gone; the list was refreshed',switch_no_ax:'Accessibility is off on the computer, so a single window cannot be chosen',switch_denied:'The computer does not allow controlling iTerm2',
  settings:'Settings',done:'Done',gInput:'INPUT',gConn:'CONNECTION',gGeneral:'GENERAL',gDiag:'DIAGNOSTICS',
- autoSend:'Type automatically after a pause',autoSendSub:'When off, tap Type on computer yourself',delay:'Pause before typing, in seconds',
  knownTitle:'Reconnect without the code',knownYes:'The computer remembers this phone. If the address changes or you switch to https, it connects by itself without the pairing code. Android uses a different hardware address on each Wi-Fi, so each new Wi-Fi needs one pairing. Someone on the same Wi-Fi who copies that address could connect too; forget the phone under Remembered phones in the computer menu',knownNo:'The computer could not tell this phone\'s hardware address this time, so it is not remembered. After an address change it has to be paired again',
  connState:'Status',target:'Front window on computer',repair:'Pair again',repairHint:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone. Scan the QR code or enter the 6-digit code shown there',repairBtn:'Enter code',
  pairTitle:'Connect to your computer',pairLead:'Enter the 6-digit pairing code shown on the computer',pairGo:'Connect',pairCancel:'Back',pairStep1:'Click the VoiceBridge icon in the computer menu bar and choose Pair phone',pairStep2:'Type the pairing code from that window above',pairAlt:'You can also scan the QR code in that window.',
@@ -303,7 +302,7 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  language:'Language',version:'Version',diagTitle:'Connection log',diagSub:'{n} reconnects this visit, {m} to upload',viaWs:'live channel',viaHttp:'fallback channel',none:'none',
  will_paste:'Will type into {arg}',no_autopaste:'This window cannot auto-paste; text is copied to the computer, press Command+V there',no_ax:'Accessibility is off on the computer; text is copied, press Command+V there',
  pasted:'Typed into {arg}',copied:'Copied to the computer, press Command+V there',edited:'Edit synced to {arg}',enter_pressed:'Enter pressed',session_closed:'Ended. New text starts a new entry.',
- expired:'Nothing to send, or the window changed',closed:'This entry has ended; edits no longer reach the computer',conflict:'The text on the computer changed; synced again',interrupted:'The computer switched windows; stopped',
+ expired:'Nothing to send, or the window changed',conflict:'The text on the computer changed; tap Update computer again',interrupted:'The computer switched windows; stopped',
  split_text:'Too long, please send shorter pieces',clipboard_busy:'Clipboard busy, try again',invalid:'Invalid request',bad_action:'Invalid action'}
 };
 const raw=k=>{try{return localStorage.getItem(k)||''}catch{return ''}};
@@ -315,12 +314,9 @@ function pickLang(){
 }
 let lang=pickLang(),S=L[lang];
 const el=id=>document.getElementById(id);
-const box=el('draft'),sessBox=el('sess'),msg=el('msg');
+const box=el('draft'),msg=el('msg');
 const PAGE_TAG='__PAGE_TAG__',APP_VERSION='__APP_VERSION__';
 const fmt=(t,r)=>(t||'').replace('{arg}',(r&&r.arg)||'');
-// Settings kept on the phone.
-let autoOn=LS.get('auto',true),autoDelay=LS.get('autoDelay',800);
-if(![500,800,1200,2000].includes(autoDelay))autoDelay=800;
 
 // ---- Pairing key ----------------------------------------------------------------
 // Read before the address is tidied below: ?plain=1 means "stay on http from now on".
@@ -329,15 +325,21 @@ let key=location.hash.slice(1)||raw('key');
 if(location.hash){try{localStorage.setItem('key',key)}catch{}history.replaceState(null,'',location.pathname)}
 
 // ---- State ----------------------------------------------------------------------
-let st=null;                       // last server state
-let live=LS.get('live',null);      // open session {sid,app,text,v,t}: text is what the computer has
-let hist=LS.get('hist',[]);        // ended sessions, newest first
-let Q=LS.get('queue',[]);          // outgoing operations, delivered in order, idempotent by id
-let pumping=false,sentEdit=null,forceSync=false;
-let composing=false,sessComposing=false,autoTimer=0,editTimer=0,lastInput=0,before='',previous='';
-let flash=null,flashTimer=0;
+// The box holds one entry. Its first send pastes it on the computer; later sends replay only
+// the difference (the computer's edit action), and nothing is sent until a button is tapped.
 const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+let st=null;                       // last server state
+let live=LS.get('live',null);      // the entry in the box {n,sid,app,text,v,t,last}: text is what the computer has, sid is null until the first send lands
+if(live&&!live.n)live={...live,n:newId(),last:Date.now()};   // saved by an older page
+let hist=LS.get('hist',[]);        // ended entries, newest first
+let Q=LS.get('queue',[]);          // outgoing operations, delivered in order, idempotent by id
+let gone=LS.get('gone',[]);        // sessions this phone ended: a late state that still shows one does not bring it back
+let held=null;                     // text of an entry that ended while idle, left in the box until it is touched
+let pumping=false,savedBox=null;
+let composing=false,before='',previous='';
+let flash=null,flashTimer=0;
 const saveQ=()=>LS.set('queue',Q);
+const saveLive=()=>LS.set('live',live);
 
 // ---- Secure-context extras: screen wake lock, service worker -----------------------
 // Both only exist when the page is opened over https with the local certificate trusted.
@@ -369,7 +371,7 @@ if(!SECURE){
  if(WANT_PLAIN){try{localStorage.removeItem('preferHttps')}catch{}history.replaceState(null,'',location.pathname)}
  else if(raw('preferHttps')==='1'){
   const base='https://'+location.hostname+':'+((+location.port||80)+2)+'/',c=new AbortController(),timer=setTimeout(()=>c.abort(),1500);
-  fetch(base+'ping',{cache:'no-store',signal:c.signal}).then(r=>{if(r.ok&&!box.value&&!Q.length)location.replace(base+(key?'#'+key:''))}).catch(()=>{}).finally(()=>clearTimeout(timer));
+  fetch(base+'ping',{cache:'no-store',signal:c.signal}).then(r=>{if(r.ok&&!box.value&&!live&&!Q.length)location.replace(base+(key?'#'+key:''))}).catch(()=>{}).finally(()=>clearTimeout(timer));
  }
 }
 const WS_URL=(SECURE?'wss://':'ws://')+location.hostname+':'+((+location.port||80)+1)+'/';
@@ -384,7 +386,7 @@ let diag=LS.get('diag',[]),repeats={},seen=LS.get('diagSeen',[]);
 function note(k,extra){
  // During one outage the same connect failure repeats every second: keep the first three, count the rest.
  if(k==='ws_connect_fail'||k==='ws_connect_timeout'||k==='http_fail'){repeats[k]=(repeats[k]||0)+1;if(repeats[k]>3)return}
- diag.push({t:Date.now(),k,vis:document.visibilityState,comp:(composing||sessComposing)?1:0,since:lastOkWall?Date.now()-lastOkWall:-1,
+ diag.push({t:Date.now(),k,vis:document.visibilityState,comp:composing?1:0,since:lastOkWall?Date.now()-lastOkWall:-1,
   onl:navigator.onLine?1:0,net:(navigator.connection&&navigator.connection.effectiveType)||'',link:link||'none',q:Q.length,...extra});
  if(diag.length>300)diag.splice(0,diag.length-300);
  LS.set('diag',diag);
@@ -532,7 +534,7 @@ function tick(){
 }
 function onHello(r){
  if(typeof r.known==='boolean')helloKnown=r.known;
- if(r.st&&r.st.page&&PAGE_TAG.length===8&&r.st.page!==PAGE_TAG&&!box.value&&!Q.length){
+ if(r.st&&r.st.page&&PAGE_TAG.length===8&&r.st.page!==PAGE_TAG&&(!box.value||(live&&box.value===live.text))&&!Q.length){
   // The app was updated: load the new page once.
   let done='';try{done=sessionStorage.getItem('reloaded')||''}catch{}
   if(done!==r.st.page){try{sessionStorage.setItem('reloaded',r.st.page)}catch{}location.reload();return}
@@ -547,7 +549,7 @@ function wake(){
  else if(link===null){downSince=performance.now();attempts=0;clearTimeout(retryTimer);retryTimer=0;if(!ws&&!pend.size)openSocket()}
 }
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){hiddenAt=Date.now();return}
+ if(document.hidden){hiddenAt=Date.now();dropHeld();return}
  if(hiddenAt&&Date.now()-hiddenAt>3000)note('visible',{hiddenMs:Date.now()-hiddenAt});
  wake();syncWake();
 });
@@ -590,13 +592,9 @@ function say(text,cls='',ms=5000){
 }
 const sayCode=(r,cls)=>{if(r&&S[r.code])say(fmt(S[r.code],r),cls)};
 
-// ---- Sessions and history --------------------------------------------------------
-// The composer has a fixed height; the live box grows up to its CSS max-height.
-// Both scroll inside, and keep the caret in view after any change.
-function grow(node){
- if(node!==box){node.style.height='auto';node.style.height=Math.min(node.scrollHeight,168)+'px'}
- followCaret(node);
-}
+// ---- The entry in the box and history ----------------------------------------------
+// The box has a fixed height and scrolls inside; keep the caret in view after any change.
+function grow(){followCaret(box)}
 let mirror=null;
 const MIRROR_PROPS=['fontFamily','fontSize','fontWeight','fontStyle','lineHeight','letterSpacing','wordSpacing','textIndent','textTransform','tabSize','direction','paddingTop','paddingRight','paddingBottom','paddingLeft'];
 function caretBox(ta){
@@ -621,24 +619,43 @@ function followCaret(ta){
 }
 // Native scrolling usually follows the caret, but not after programmatic edits or some IMEs.
 const followSoon=ta=>requestAnimationFrame(()=>followCaret(ta));
-for(const ta of[box,sessBox])for(const ev of['input','keyup','click','focus','compositionend'])ta.addEventListener(ev,()=>followSoon(ta));
-document.addEventListener('selectionchange',()=>{const a=document.activeElement;if(a===box||a===sessBox)followSoon(a)});
-function setSess(text){
- if(sessBox.value===text)return;
- const focused=document.activeElement===sessBox,a=sessBox.selectionStart,b=sessBox.selectionEnd,atEnd=a===sessBox.value.length;
- sessBox.value=text;
- if(focused){if(atEnd)sessBox.setSelectionRange(text.length,text.length);else sessBox.setSelectionRange(Math.min(a,text.length),Math.min(b,text.length))}
- grow(sessBox);
- // New text arrives at the end: keep the end in view, unless the user is editing further up.
- if(!focused||atEnd)sessBox.scrollTop=sessBox.scrollHeight;
-}
+for(const ev of['input','keyup','click','focus','compositionend'])box.addEventListener(ev,()=>followSoon(box));
+document.addEventListener('selectionchange',()=>{if(document.activeElement===box)followSoon(box)});
+
+const dropOps=pred=>{const out=Q.filter(pred);if(out.length){Q=Q.filter(o=>!out.includes(o));saveQ()}return out};
+function forget(sid){if(sid&&!gone.includes(sid)){gone.push(sid);if(gone.length>30)gone.splice(0,gone.length-30);LS.set('gone',gone)}}
+// The last queued send of the entry in the box, if any: what the computer will have once it lands.
+function lastSend(){let last=null;if(live)for(const o of Q)if(o.seg===live.n&&(o.a==='paste'||o.a==='edit'))last=o;return last}
+// The entry is over: what the computer has goes to history. Unsent text is never dropped:
+// a box that differs from the computer stays as a new draft.
 function endLive(reason){
  if(!live)return;
- if(live.text&&!hist.some(h=>h.sid===live.sid))hist.unshift({sid:live.sid,app:live.app,text:live.text,reason,t:live.t,end:Date.now()});
- live=null;LS.set('live',null);clearTimeout(editTimer);
- Q=Q.filter(o=>o.a!=='edit');saveQ();
- if(document.activeElement===sessBox)sessBox.blur();
- saveHist();renderLive();renderHist();
+ const l=live;live=null;saveLive();forget(l.sid);
+ // Sends of it that have not left the phone cannot land any more; their text is still in the box.
+ dropOps(o=>o.seg===l.n&&!o.sent&&(o.a==='paste'||o.a==='edit'));
+ if(l.sid&&l.text&&!hist.some(h=>h.sid===l.sid)){hist.unshift({sid:l.sid,app:l.app,text:l.text,reason,t:l.t,end:Date.now()});saveHist()}
+ if(!box.value.trim())box.value='';
+ else if(box.value===l.text){
+  // After 10 idle minutes the box is not emptied under the user's eyes: it empties when touched or left.
+  if(reason==='idle'&&!document.hidden)held=l.text;
+  else{previous=l.text;box.value=''}
+ }
+ else if(l.text)say(S.keptDraft,'note',7000);
+ grow();renderHist();refresh();
+}
+// This phone ends the entry (End entry, a quick phrase, Reuse); the computer keeps the text.
+function endLocal(reason,quiet){
+ if(!live)return;
+ const n=live.n;
+ quiet=quiet||box.value!==live.text;   // the note about kept text says enough
+ dropOps(o=>o.seg===n&&!o.sent&&(o.a==='paste'||o.a==='edit'));
+ if(live.sid||Q.some(o=>o.seg===n))enqueue({a:'new',quiet:quiet?1:0});
+ endLive(reason);
+}
+function dropHeld(){
+ if(held==null)return;
+ if(box.value===held){previous=held;box.value='';grow()}
+ held=null;refresh();
 }
 function saveHist(){hist.sort((a,b)=>(b.t||0)-(a.t||0));if(hist.length>30)hist.length=30;LS.set('hist',hist)}
 function mergeHist(list){
@@ -649,33 +666,18 @@ function applyState(s){
  if(!s)return;
  st=s;renderPhraseRow();checkRestart();
  const ss=s.sess;
- if(!ss){if(live)endLive(live.sid.startsWith(s.boot+'-')?'switched':'restart')}
- else if(!live||live.sid!==ss.sid){
-  if(live)endLive('switched');
-  live={sid:ss.sid,app:ss.app,text:ss.text,v:ss.v,t:ss.t};setSess(ss.text);
- }else if(ss.v!==live.v||forceSync){
-  const old=live.text,dirty=sessBox.value!==old;
-  live.text=ss.text;live.v=ss.v;
-  if(forceSync||!dirty)setSess(ss.text);
-  else if(sentEdit&&ss.text===sentEdit.text){/* our own edit landed; keep whatever was typed since */}
-  else if(ss.text.startsWith(old))setSess(sessBox.value+ss.text.slice(old.length));   // new text arrived behind an unsent edit
-  else setSess(ss.text);
-  forceSync=false;
-  if(sessBox.value!==live.text)scheduleEdit();
+ if(live&&live.sid){
+  if(!ss||ss.sid!==live.sid){
+   const h=hist.find(x=>x.sid===live.sid);
+   endLive(h?h.reason:Date.now()-live.last>595000?'idle':live.sid.startsWith(s.boot+'-')?'switched':'restart');
+  }else{live.text=ss.text;live.v=ss.v;live.app=ss.app;saveLive()}
  }
- if(live)LS.set('live',live);
- renderLive();updateConn();
-}
-function renderLive(){
- el('liveCard').hidden=!live;
- if(!live)return;
- el('liveApp').textContent=live.app||'';
- renderSync();grow(sessBox);
-}
-function renderSync(){
- if(!live)return;
- const dirty=sessBox.value!==live.text||Q.some(o=>o.a==='edit');
- el('sync').textContent=(dirty?S.syncing:S.synced)+' · '+Array.from(sessBox.value).length+S.unit;
+ // An entry the phone does not hold (opened before a reload, or from another phone) is taken into an empty box.
+ if(!live&&ss&&!gone.includes(ss.sid)&&!Q.length&&held==null&&(!box.value||box.value===ss.text)){
+  live={n:newId(),sid:ss.sid,app:ss.app,text:ss.text,v:ss.v,t:ss.t,last:Date.now()};saveLive();
+  if(!box.value){box.value=ss.text;grow()}
+ }
+ updateConn();
 }
 const clock=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
@@ -688,7 +690,8 @@ function renderHist(){
   const body=make('div','body',h.text);body.dir='auto';body.onclick=()=>card.classList.toggle('open');
   const copy=make('button','link',S.copy);copy.onclick=()=>copyText(h.text,S.copyDone);
   const reuse=make('button','link',S.reuse);
-  reuse.onclick=()=>{previous=box.value;box.value=box.value?box.value+h.text:h.text;clearTimeout(autoTimer);grow(box);refresh();box.focus();scrollTo({top:0,behavior:'smooth'})};
+  // Back into the box as a new draft: an entry that is on the computer ends first.
+  reuse.onclick=()=>{dropHeld();endLocal('manual');previous=box.value;box.value=box.value?box.value+h.text:h.text;grow();refresh();box.focus();scrollTo({top:0,behavior:'smooth'})};
   foot.append(make('small'),copy,reuse);card.append(meta,body,foot);wrap.append(card);
  }
 }
@@ -702,49 +705,78 @@ function copyText(text,doneText){
  t.remove();
 }
 function renderPending(){
- const list=el('pending'),items=Q.filter(o=>(o.a==='paste'||o.a==='enter')&&(Date.now()-o.ts>900||(!link&&performance.now()-downSince>900)));
+ const list=el('pending'),items=Q.filter(o=>o.a==='enter'&&(Date.now()-o.ts>900||(!link&&performance.now()-downSince>900)));
  list.hidden=!items.length;
  if(list.dataset.sig===items.map(o=>o.id).join()+lang)return;
  list.dataset.sig=items.map(o=>o.id).join()+lang;list.textContent='';
- for(const o of items){const li=make('li');li.append(make('b','badge queued',o.a==='enter'?S.waitingEnter:S.waiting),make('span','',o.text||''));list.append(li)}
+ for(const o of items){const li=make('li');li.append(make('b','badge queued',S.waitingEnter),make('span','',o.text||o.back||''));list.append(li)}
 }
 
 // ---- Outgoing queue --------------------------------------------------------------
+// An Enter that will not be pressed: the entry it would have sent goes back into the box.
+function enterLost(op,text){
+ dropOps(o=>o.a==='edit'&&o.id===op.after&&!o.sent);
+ const ss=st&&st.sess;
+ if(!live&&op.snap&&op.snap.sid&&ss&&ss.sid===op.snap.sid){
+  // Still open on the computer: the box is that entry again.
+  live={...op.snap,text:ss.text,v:ss.v,last:Date.now()};saveLive();
+  gone=gone.filter(x=>x!==ss.sid);LS.set('gone',gone);
+ }
+ if(op.back){box.value=op.back+box.value;grow()}
+ refresh();say(op.back?text:S.enterDropped,'note',9000);
+}
 function dropEnter(op){
  // Enter is only worth pressing right away; a late one could send something unintended.
  // A draft that never left the phone goes back into the box; one that was sent may already be on the computer.
  if(op.phrase)say(S.phraseDropped,'note',7000);
- else if(op.text&&!op.sent){box.value=op.text+box.value;grow(box);refresh();say(S.enterDroppedText,'note',9000)}
+ else if(op.back!=null)enterLost(op,S.enterDroppedText);
+ else if(op.text&&!op.sent){box.value=op.text+box.value;grow();refresh();say(S.enterDroppedText,'note',9000)}
  else say(S.enterDropped,'note',7000);
 }
 function expireEnters(){
  if(link||pumping)return;   // while connected, pump() applies the same rule in order
- const old=Q.filter(o=>o.a==='enter'&&Date.now()-o.ts>15000);
+ const old=dropOps(o=>o.a==='enter'&&Date.now()-o.ts>15000);
  if(!old.length)return;
- Q=Q.filter(o=>!old.includes(o));saveQ();
  for(const o of old)dropEnter(o);
  renderPending();
 }
-function enqueue(op){Q.push({id:newId(),ts:Date.now(),tries:0,...op});saveQ();renderPending();refresh();pump()}
+// The first send of an entry did not open it on the computer: copied only, refused, interrupted or too old.
+function pasteLost(op,r){
+ if(live&&live.n===op.seg&&!live.sid){live=null;saveLive()}
+ for(const o of dropOps(o=>o.seg===op.seg))if(o.a==='enter')enterLost(o,S.editBack);
+ if(r&&r.ok&&box.value===op.text){previous=box.value;box.value='';grow()}   // copied: it waits on the computer's clipboard and is in history
+ if(r)sayCode(r,'note');
+ refresh();
+}
+// An update that cannot land: the entry is over on the computer, or it changed there.
+function editLost(op,r){
+ const enter=dropOps(o=>o.a==='enter'&&o.after===op.id)[0];
+ if(enter){enterLost(enter,S.editBack);return}
+ if(r&&r.code!=='closed')sayCode(r,'note');   // closed: the new state already ended the entry
+ refresh();
+}
+function enqueue(op){const o={id:newId(),ts:Date.now(),tries:0,...op};Q.push(o);saveQ();renderPending();refresh();pump();return o}
 async function pump(){
  if(pumping)return;pumping=true;
  try{
   while(Q.length&&link){
    const op=Q[0],age=Date.now()-op.ts;
    // Old text must not pop up on the computer unannounced; an old Enter even less.
-   if(op.a==='paste'&&age>90000&&!op.sent){Q.shift();saveQ();box.value=op.text+box.value;grow(box);say(S.staleBack,'note',9000);continue}
+   if(op.a==='paste'&&age>90000&&!op.sent){Q.shift();saveQ();pasteLost(op);say(S.staleBack,'note',9000);continue}
    if(op.a==='enter'&&age>15000){Q.shift();saveQ();dropEnter(op);continue}
-   if(op.a==='edit'&&(!live||(op.sid&&op.sid!==live.sid))){Q.shift();saveQ();continue}
+   // Text for a new entry never joins one the computer still has open: that one is ended first.
+   if((op.a==='paste'||(op.a==='enter'&&op.text))&&!op.fresh&&st&&st.sess){op.fresh=1;Q.unshift({id:newId(),ts:Date.now(),tries:0,a:'new',quiet:1});saveQ();continue}
    let m={a:op.a,id:op.id,try:op.tries,queued_ms:age};
-   if(op.a==='paste')m={...m,text:op.text,auto:op.auto?1:0,idle_ms:op.idle||0};
+   if(op.a==='paste')m.text=op.text;
    if(op.a==='edit'){
-    // Snapshot on first send so a retry repeats exactly the same request.
-    if(op.text==null){if(sessComposing)break;op.text=sessBox.value;op.base=live.v;op.sid=live.sid;saveQ()}
-    if(op.text===live.text&&op.base===live.v){Q.shift();saveQ();renderSync();continue}
-    m={...m,sid:op.sid,base:op.base,text:op.text};sentEdit=op;
+    const ss=st&&st.sess,sid=op.sid||(live&&live.n===op.seg?live.sid:null);
+    if(op.text==null||!sid||!ss||ss.sid!==sid){Q.shift();saveQ();editLost(op);continue}
+    // The version is taken once, so a retry repeats exactly the same request.
+    if(op.base==null){op.sid=sid;op.base=ss.v}
+    m={...m,sid,base:op.base,text:op.text};
    }
-   if(op.a==='enter'){m.sid=live?live.sid:'';if(op.text)m.text=op.text}
-   op.sent=1;
+   if(op.a==='enter'&&op.text)m.text=op.text;
+   op.sent=1;saveQ();
    let r;
    try{r=await transport(m,op.a==='edit'?20000:9000)}
    catch(e){
@@ -754,81 +786,121 @@ async function pump(){
    }
    const at=Q.indexOf(op);if(at>=0)Q.splice(at,1);saveQ();
    onReply(op,r);
-   if(sentEdit===op)sentEdit=null;
   }
- }finally{pumping=false;renderPending();renderSync();refresh()}
+ }finally{pumping=false;renderPending();refresh()}
 }
 function onReply(op,r){
- if(r.code==='conflict')forceSync=true;
+ if(op.a==='paste'&&r.ok&&r.sid){
+  // Later sends of this entry update the session the computer just opened.
+  for(const o of Q)if(o.seg===op.seg&&!o.sid)o.sid=r.sid;
+  saveQ();
+  if(live&&live.n===op.seg)live.sid=r.sid;else forget(r.sid);
+ }
  if(r.hist)mergeHist(r.hist);
  if(r.st)applyState(r.st);
- if(op.a==='paste'){if(r.ok){sayCode(r,r.code==='pasted'?'good':'note')}else{sayCode(r,'note');if(r.code!=='interrupted'){box.value=op.text+box.value;grow(box)}}}
- else if(op.a==='edit'){if(!r.ok)sayCode(r,'note')}
+ if(op.a==='paste'){if(r.ok&&r.code==='pasted')sayCode(r,'good');else pasteLost(op,r)}
+ else if(op.a==='edit'){
+  if(r.ok)sayCode(r,'good');
+  else if(r.code==='conflict'&&!op.retry){
+   // The phone had not seen the computer's latest version yet: send the same text once more against it.
+   const again={...op,id:newId(),ts:Date.now(),tries:0,sent:0,base:null,retry:1};
+   for(const o of Q)if(o.after===op.id)o.after=again.id;
+   Q.unshift(again);saveQ();
+  }
+  else editLost(op,r);
+ }
  else if(op.a==='enter'){
   if(r.ok){sayCode(r,'good');return}
   if(S[r.code])say(fmt(S[r.code],r)+(r.copied?S.copiedToo:''),'note',7000);
   // A draft comes back into the box; a quick phrase does not, it is one tap away anyway.
-  if(op.text&&!op.phrase&&!r.copied&&r.code!=='interrupted'){box.value=op.text+box.value;grow(box);refresh()}
+  if(op.text&&!op.phrase&&!r.copied&&r.code!=='interrupted'){box.value=op.text+box.value;grow();refresh()}
  }
- else sayCode(r,r.ok?'good':'note');
- if(live&&sessBox.value!==live.text)scheduleEdit();
+ else if(!op.quiet)sayCode(r,r.ok?'good':'note');
 }
-
-// ---- Editing what is already on the computer -------------------------------------
-function scheduleEdit(){clearTimeout(editTimer);renderSync();editTimer=setTimeout(flushEdit,300)}
-function flushEdit(){
- clearTimeout(editTimer);
- if(!live||sessComposing)return;
- if(sessBox.value===live.text&&!Q.some(o=>o.a==='edit')){renderSync();return}
- // One unsent edit is enough: it reads the box when it is sent.
- if(!Q.some(o=>o.a==='edit'&&o.text==null))enqueue({a:'edit'});
- else pump();
-}
-sessBox.addEventListener('input',()=>{grow(sessBox);scheduleEdit()});
-sessBox.addEventListener('compositionstart',()=>{sessComposing=true;clearTimeout(editTimer)});
-sessBox.addEventListener('compositionend',()=>{sessComposing=false;scheduleEdit()});
-sessBox.addEventListener('blur',()=>{if(live&&sessBox.value!==live.text)flushEdit()});
 
 // ---- Composer --------------------------------------------------------------------
+// Queues what brings the computer's copy of the entry to the text in the box.
+// Returns that send, or null when the computer already has (or is getting) exactly this text.
+function syncBox(){
+ const text=box.value;
+ held=null;
+ if(!live){
+  if(!text.trim())return null;
+  live={n:newId(),sid:null,app:'',text:'',v:0,t:Date.now(),last:Date.now()};saveLive();
+  return enqueue({a:'paste',text,seg:live.n});
+ }
+ live.last=Date.now();saveLive();
+ const last=lastSend();
+ if(last&&!last.sent){
+  // Not sent yet: it simply carries the new text. A first send emptied again leaves nothing to do.
+  if(last.a==='paste'&&!text.trim()){dropOps(o=>o===last);live=null;saveLive();refresh();return null}
+  last.text=text;last.ts=Date.now();saveQ();refresh();pump();return last;
+ }
+ if(text===(last?last.text:live.text))return null;
+ return enqueue({a:'edit',text,seg:live.n,sid:live.sid});
+}
+// Where the box stands: [class, line] for the small status line, or null for a plain draft.
+function boxState(){
+ if(held!=null&&box.value===held)return['held',S.segHeld];
+ if(!live)return null;
+ const last=lastSend();
+ if(box.value!==(last?last.text:live.text))return['dirty',S.segDirty];
+ if(last)return['sending',link?S.segSending:S.segWaiting];
+ if(!live.text&&!box.value)return['',S.segEmpty];
+ return['',S.segOn+(live.app?' · '+live.app:'')];
+}
 function refresh(){
  el('count').textContent=Array.from(box.value).length+S.unit;
- el('paste').disabled=!key||rescan||!box.value.trim();
+ const state=boxState(),last=lastSend();
+ // "Update" once the computer has (or is getting) part of this entry and the box differs from it.
+ const update=state&&state[0]==='dirty'&&(live.sid||(last&&last.sent));
+ const label=update?S.update:S.paste;
+ if(el('paste').textContent!==label)el('paste').textContent=label;
+ el('paste').disabled=!key||rescan||(!live&&!box.value.trim());
  el('send').disabled=false;   // Enter works in every state; problems are reported, not prevented
  el('undo').disabled=box.value===previous;
  el('clear').disabled=!box.value;
-}
-function sendDraft(auto){
- const text=box.value;
- if(!text.trim()||!key||rescan)return false;
- if(live&&sessBox.value!==live.text)flushEdit();
- previous=text;box.value='';before='';grow(box);
- enqueue({a:'paste',text,auto:auto?1:0,idle:Math.round(performance.now()-lastInput)});
- return true;
-}
-function schedule(){
- clearTimeout(autoTimer);
- if(!autoOn||composing||!box.value.trim())return;
- autoTimer=setTimeout(()=>{if(autoOn&&!composing&&box.value.trim())sendDraft(true)},autoDelay);
+ const line=el('segLine');line.hidden=!state;
+ if(state){line.className='segline '+state[0];el('segText').textContent=state[1];el('endSession').hidden=!live}
+ if(box.value!==savedBox){savedBox=box.value;LS.set('box',savedBox)}
 }
 box.addEventListener('beforeinput',()=>{before=box.value});
-box.addEventListener('input',()=>{lastInput=performance.now();previous=before;grow(box);refresh();schedule()});
-box.addEventListener('compositionstart',()=>{composing=true;clearTimeout(autoTimer)});
-box.addEventListener('compositionend',()=>{composing=false;schedule()});
-function change(text){const was=box.value;box.value=text;previous=was;clearTimeout(autoTimer);grow(box);box.focus();refresh()}
+box.addEventListener('input',()=>{previous=before;if(held!=null&&box.value!==held)held=null;grow();refresh()});
+box.addEventListener('compositionstart',()=>{composing=true});
+box.addEventListener('compositionend',()=>{composing=false});
+// An entry that ended while idle leaves the box when the user comes back to it.
+box.addEventListener('pointerdown',dropHeld);box.addEventListener('focus',dropHeld);
+function change(text){const was=box.value;box.value=text;previous=was;grow();box.focus();refresh()}
 el('undo').onclick=()=>change(previous);
 el('clear').onclick=()=>change('');
-el('newline').onclick=()=>{previous=box.value;box.setRangeText('\n',box.selectionStart,box.selectionEnd,'end');grow(box);box.focus();refresh();schedule()};
-el('paste').onclick=()=>{clearTimeout(autoTimer);sendDraft(false)};
-// Enter: the draft (if any) travels with it, so the computer pastes it and presses Return in one go.
+el('newline').onclick=()=>{previous=box.value;box.setRangeText('\n',box.selectionStart,box.selectionEnd,'end');grow();box.focus();refresh()};
+el('paste').onclick=()=>{
+ if(!key||rescan)return;
+ const had=!!live;
+ if(!syncBox()&&had&&live)say(S.upToDate,'good',1800);
+ refresh();
+};
+// Enter: pending changes are sent first, then Return; the entry ends and the box empties.
+// With no entry, a draft travels with the Enter, so the computer pastes it and presses Return in one go.
 el('send').onclick=()=>{
- clearTimeout(autoTimer);
- if(live&&sessBox.value!==live.text)flushEdit();
+ dropHeld();   // an entry that ended while idle is already on the computer
+ if(live){
+  const l=live,op=syncBox()||lastSend();
+  if(live){
+   const back=box.value;
+   live=null;saveLive();forget(l.sid);
+   previous=back;box.value='';before='';grow();
+   enqueue({a:'enter',seg:l.n,after:op?op.id:null,back,snap:{...l}});
+   if(!link)say(S.enterQueued,'note',4000);
+   return;
+  }
+ }
  const text=box.value.trim()?box.value:'';
- if(text){previous=text;box.value='';before='';grow(box);refresh()}
+ if(text){previous=text;box.value='';before='';grow();refresh()}
  enqueue({a:'enter',text});
  if(!link)say(S.enterQueued,'note',4000);
 };
-el('endSession').onclick=()=>{if(live&&sessBox.value!==live.text)flushEdit();enqueue({a:'new'})};
+el('endSession').onclick=()=>endLocal('manual');
 el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
 // Keep the keyboard open when a button is tapped.
 document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
@@ -839,14 +911,15 @@ document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preven
 const phraseList=()=>(st&&Array.isArray(st.phr))?st.phr:[];
 function sendPhrase(text){
  // Same path as the Enter button with a draft: the computer pastes the text and presses Return in one go.
- if(live&&sessBox.value!==live.text)flushEdit();
+ // A draft that was never sent stays in the box; an entry that is on the computer ends first.
+ dropHeld();endLocal('manual',true);
  enqueue({a:'enter',text,phrase:1});
  if(!link)say(S.enterQueued,'note',4000);
 }
 function insertPhrase(text){
- clearTimeout(autoTimer);previous=box.value;
+ dropHeld();previous=box.value;
  box.setRangeText(text,box.selectionStart,box.selectionEnd,'end');
- grow(box);refresh();box.focus();say(S.phrInserted,'',1800);
+ grow();refresh();box.focus();say(S.phrInserted,'',1800);
 }
 function phraseChip(text){
  const b=make('button','phrase',text);
@@ -1028,9 +1101,6 @@ el('repairBtn').onclick=()=>{wantPair=true;pairNote='';openSettings(false);updat
 // ---- Settings sheet ----------------------------------------------------------------
 const diagLine=e=>clock(e.t)+':'+String(new Date(e.t).getSeconds()).padStart(2,'0')+' '+e.k+(e.ms!=null?' '+e.ms+'ms':'')+(e.code!=null?' code '+e.code:'')+(e.kind?' '+e.kind:'')+(e.vis==='hidden'?' (hidden)':'');
 function renderSettings(){
- el('autoSwitch').setAttribute('aria-checked',autoOn?'true':'false');el('autoSwitch').setAttribute('aria-label',S.autoSend);
- el('delayItem').hidden=!autoOn;
- for(const b of el('delaySeg').children)b.className=+b.dataset.ms===autoDelay?'on':'';
  for(const b of el('lang').children)b.className=b.dataset.lang===lang?'on':'';
  const[,label]=connLabel();
  el('setConn').textContent=link?S.connected+' · '+(link==='ws'?S.viaWs:S.viaHttp)+(lastRtt?' · '+lastRtt+' ms':''):label;
@@ -1061,11 +1131,9 @@ function openSettings(open){
 el('openSettings').onclick=()=>openSettings(true);
 el('closeSettings').onclick=()=>openSettings(false);
 el('settings').addEventListener('click',e=>{if(e.target===el('settings'))openSettings(false)});
-el('autoSwitch').onclick=()=>{autoOn=!autoOn;LS.set('auto',autoOn);if(autoOn)schedule();else clearTimeout(autoTimer);renderSettings()};
 // Clipboard restore is a setting of the computer, so it is changed there and read back from its state.
 el('clipSwitch').onclick=()=>{const want=!(st&&st.clip!==false);transport({a:'set',restoreClipboard:want},4000).then(r=>{if(r.st)applyState(r.st);renderSettings()}).catch(()=>{})};
 el('awakeSwitch').onclick=()=>{keepAwake=!keepAwake;LS.set('awake',keepAwake);syncWake().then(renderSettings);renderSettings()};
-el('delaySeg').onclick=e=>{const b=e.target.closest('[data-ms]');if(!b)return;autoDelay=+b.dataset.ms;LS.set('autoDelay',autoDelay);renderSettings()};
 // Restart the computer app: it answers, quits and comes back; the page reconnects as after any blip.
 // `boot` in the state changes with every launch, which is how the page knows it is the new one.
 let restartState='',restartBoot='',restartTimer=0,restartClear=0;
@@ -1096,14 +1164,13 @@ function applyLang(){
  S=L[lang];document.documentElement.lang=lang;
  for(const n of document.querySelectorAll('[data-i]'))n.textContent=S[n.dataset.i];
  box.placeholder=S.placeholder;box.setAttribute('aria-label',S.placeholder);
- sessBox.placeholder=S.liveHint;sessBox.setAttribute('aria-label',S.liveTitle);
  el('openSettings').setAttribute('aria-label',S.settings);el('conn').setAttribute('aria-label',S.swTitle);renderSwitcher();codeBox.setAttribute('aria-label',S.pairLead);
- renderLive();renderHist();renderPending();updateConn();renderSettings();
+ renderHist();renderPending();updateConn();renderSettings();
 }
 
 // ---- Start -------------------------------------------------------------------------
-if(live)sessBox.value=live.text;
-applyLang();grow(box);
+{const saved=LS.get('box',null);box.value=saved!=null?saved:live?live.text:''}
+applyLang();grow();
 if(key)openSocket();else askKnown();
 setInterval(tick,1000);
 </script></body></html>
