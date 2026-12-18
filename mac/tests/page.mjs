@@ -286,6 +286,23 @@ try {
   expect('without auto-paste the text is copied and goes to history', v.box === '' && !v.live && v.msg === S.no_ax && v.hist[0].text === '只能复制' && v.hist[0].reason === 'copied' && /DRY clipboard only: "只能复制"/.test(logSince(at)), JSON.stringify(v));
   await front({trusted: true});
 
+  // VoiceBridge's own window in front: the page keeps the text, says why, and Enter stays enabled.
+  await front({pid: 4300, name: 'VoiceBridge', bid: 'io.github.diegoyleowu.VoiceBridge'});
+  await pause(300);
+  at = logSize();
+  await typeBox('别输到自己');
+  await tap('paste');
+  await settle();
+  v = await view();
+  expect('own window in front: the text stays as a draft with a clear note', v.box === '别输到自己' && !v.live && v.msg === S.self_front && !v.enterOff, JSON.stringify(v));
+  await tap('send');
+  await settle();
+  v = await view();
+  expect('own window in front: Enter is refused and the draft comes back', v.box === '别输到自己' && v.msg.startsWith(S.self_front) && dryKeys(logSince(at)).length === 0 && !/clipboard only/.test(logSince(at)), JSON.stringify(v));
+  await typeBox('');
+  await front({pid: 4242, name: 'DryRunApp', bid: 'test.dryrun.app'});
+  await pause(300);
+
   // 17. Offline: taps are kept as one pending update, and only the difference lands once connected.
   const offline = () => page(`(()=>{retryTimer=1;const s=ws;ws=null;s.dropped=1;s.close();down('page_test')})()`);
   const online = () => page(`(()=>{retryTimer=0;attempts=0;openSocket()})()`);

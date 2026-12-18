@@ -186,5 +186,10 @@ let agent = launchAgentPlist(label: "x.login", bundlePath: "/Applications/A & B.
 expect("launch agent: opens the bundle quietly at login, escapes the path", agent.contains("<string>/Applications/A &amp; B.app</string>") && agent.contains("<string>--quiet</string>") && agent.contains("<key>RunAtLoad</key>")
        && (try? PropertyListSerialization.propertyList(from: Data(agent.utf8), format: nil)) != nil)
 
+expect("dock: on by default, off when the user turned it off", showsDockIcon(setting: nil, dryRun: false, rendering: false, dockFlag: false) && showsDockIcon(setting: true, dryRun: false, rendering: false, dockFlag: false) && !showsDockIcon(setting: false, dryRun: false, rendering: false, dockFlag: false))
+expect("dock: dry-run and window renders only with --dock", !showsDockIcon(setting: true, dryRun: true, rendering: false, dockFlag: false) && !showsDockIcon(setting: nil, dryRun: false, rendering: true, dockFlag: false) && showsDockIcon(setting: false, dryRun: true, rendering: false, dockFlag: true))
+expect("activate: opens a hidden window, not during a quiet launch, not twice", shouldPresentOnActivate(windowVisible: false, now: 10, quietUntil: 5) && !shouldPresentOnActivate(windowVisible: false, now: 4, quietUntil: 5) && !shouldPresentOnActivate(windowVisible: true, now: 10, quietUntil: 0))
+expect("own app: by bundle id or by pid", isOwnApp(bid: ownBundleID, pid: 1, ownPid: 2) && isOwnApp(bid: "x.y", pid: 7, ownPid: 7) && !isOwnApp(bid: "com.googlecode.iterm2", pid: 7, ownPid: 8))
+
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
