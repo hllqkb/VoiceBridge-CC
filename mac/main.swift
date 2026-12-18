@@ -1516,7 +1516,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     func perform(_ action:String,_ m:[String:Any],_ done:@escaping Reply){
         let t0=Date()
         let f=front(),tr=trusted(),ready=isReady(f,tr)
-        let meta="auto=\(m["auto"] ?? "-") idle_ms=\(m["idle_ms"] ?? "-") try=\(m["try"] ?? "-") queued_ms=\(m["queued_ms"] ?? "-")"
+        let meta="try=\(m["try"] ?? "-") queued_ms=\(m["queued_ms"] ?? "-")"
         func finish(_ out:[String:Any],_ note:String=""){
             var out=out
             out["st"]=state()
