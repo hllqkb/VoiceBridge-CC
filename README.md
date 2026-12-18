@@ -105,7 +105,7 @@ Mac配对窗口和菜单栏菜单里都会显示链接和配对码，都能一�
 ```bash
 git clone https://github.com/hllqkb/VoiceBridge-CC.git
 cd VoiceBridge-CC
-bash mac/build.sh 0.7.0
+bash mac/build.sh 0.8.0
 cp -R dist/VoiceBridge.app /Applications/
 open /Applications/VoiceBridge.app
 ```
@@ -115,18 +115,21 @@ open /Applications/VoiceBridge.app
 每次重新编译后ad-hoc签名都会变，辅助功能授权也会跟着失效。想让授权一直有效，可以在钥匙串里建一个自签名的代码签名证书，编译时用环境变量`VB_SIGN_ID`指定它：
 
 ```bash
-VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.7.0
+VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.8.0
 ```
 
 测试：
 
 ```bash
-swiftc mac/EditPlan.swift mac/WindowState.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
+swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
 # 协议测试：先起一个不碰键盘和剪贴板的dry-run实例，再跑
 dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48700 &
 node mac/tests/protocol.mjs <电脑的局域网IP>:48700
 NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/VoiceBridge-dryrun/ca.crt" node mac/tests/https.mjs <电脑的局域网IP>:48700
 node mac/tests/switcher.mjs <电脑的局域网IP>:48700
+# 常用设备测试要一个锁定时间短的dry-run实例
+dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48760 --lockout-seconds 3 &
+NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/VoiceBridge-dryrun/ca.crt" node mac/tests/known.mjs <电脑的局域网IP>:48760
 ```
 
 </details>
