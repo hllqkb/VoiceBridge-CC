@@ -317,7 +317,7 @@ let publicHostKey = dryRun ? "publicHost-dryrun":"publicHost"
 let publicOnKey = dryRun ? "publicOn-dryrun":"publicOn"
 let publicHostFlag = dryRun ? argValue("--public-host").flatMap(normalizePublicHost):nil
 /// Where the user is sent from the window when public access is not set up yet.
-let publicHelpURL = URL(string:"https://github.com/hllqkb/VoiceBridge-CC#readme")!
+let publicHelpURL = URL(string:"https://github.com/hllqkb/VoiceBridge-CC#%E5%A4%96%E7%BD%91%E8%AE%BF%E9%97%AE")!
 let fullSize = NSSize(width:420,height:880)
 let compactSize = NSSize(width:320,height:48)
 let rendering = argValue("--render-window") != nil
