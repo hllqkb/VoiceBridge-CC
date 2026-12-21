@@ -51,7 +51,7 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .tools small{flex:1;color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums;padding-left:2px}
 .chip{height:34px;padding:0 13px;border-radius:999px;background:var(--sunken);color:var(--muted);font-size:13px}
 .chip:active:not(:disabled){background:var(--line)}
-.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .big{min-height:56px;border-radius:16px;font-weight:600;font-size:17px;padding:0 12px;transition:transform .08s,background .15s}
 .big:active:not(:disabled){transform:scale(.985)}
 /* Send (type + Return) is the main action; Send to computer types without Return */
@@ -59,6 +59,23 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 #send:active{background:var(--accent-hi)}
 #paste{background:transparent;color:var(--ink2);border:1px solid var(--line)}
 #paste:active:not(:disabled){background:var(--sunken)}
+.actions .big{min-height:72px;border-radius:18px;font-size:18px}
+/* Typing: while the keyboard is up, the page is exactly the part of the screen the keyboard leaves.
+   The two buttons sit right on top of the keyboard, edge to edge and tall, so a thumb finds them
+   without looking: left types, right types and presses Return. The small tools move above the text,
+   so a tap that lands a little high hits the text, not Clear. */
+.typing{overflow:hidden}
+.typing main{position:fixed;left:0;right:0;top:var(--vvtop,0px);height:var(--vvh,100dvh);display:flex;flex-direction:column;padding-bottom:6px}
+.typing #app{flex:1;min-height:0;display:flex;flex-direction:column}
+.typing #msg{order:-1;min-height:0;margin:0 6px 6px}
+.typing #msg:empty{margin:0}
+.typing .composer{flex:1;min-height:0;display:flex;flex-direction:column;margin:0 -10px;padding:10px 10px 8px;border-radius:22px 22px 26px 26px}
+.typing .segline{order:-2;margin:0 0 4px}
+.typing .tools{order:-1;margin:0 0 6px}
+.typing #draft{flex:1;height:auto;min-height:44px}
+.typing .actions{margin-top:8px}
+.typing .actions .big{min-height:84px;font-size:19px;border-radius:20px}
+.typing #phrases,.typing #liveSec,.typing #histSec{display:none}
 /* Quick phrases: one tap types and sends */
 .phrases{display:flex;gap:8px;overflow-x:auto;margin:12px -16px 0;padding:0 16px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .phrases::-webkit-scrollbar{display:none}
@@ -161,7 +178,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .mini svg{width:16px;height:16px}
 .mini.del{color:var(--accent)}
 #diagList{margin:0;padding:0 16px 12px;list-style:none;font:12px/1.7 ui-monospace,Menlo,monospace;color:var(--muted)}
-@media(max-height:520px){#draft{height:76px}.tools{margin:6px 0 8px}.big{min-height:48px}.sec{margin-top:16px}}
+@media(max-height:520px){#draft{height:76px}.tools{margin:6px 0 8px}.big{min-height:48px}.actions .big{min-height:60px}.sec{margin-top:16px}}
 </style></head>
 <body><main>
 <header class="bar"><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1>
@@ -914,6 +931,20 @@ el('endSession').onclick=()=>endLocal('manual');
 el('clearHist').onclick=()=>{hist=[];saveHist();renderHist()};
 // Keep the keyboard open when a button is tapped.
 document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
+// Typing layout: on while the box has focus and the keyboard is up (the visible height is well below
+// the tallest seen at this width), sized to the visual viewport so it follows any keyboard height.
+const vv=window.visualViewport;
+let tallest=0,tallW=0;
+function fitKeyboard(){
+ if(!vv)return;
+ if(innerWidth!==tallW){tallW=innerWidth;tallest=0}
+ tallest=Math.max(tallest,vv.height);
+ const on=document.activeElement===box&&vv.height<tallest-120&&vv.height>=260;
+ const root=document.documentElement.style;
+ if(on){root.setProperty('--vvh',vv.height+'px');root.setProperty('--vvtop',vv.offsetTop+'px')}
+ if(document.body.classList.contains('typing')!==on){document.body.classList.toggle('typing',on);followSoon(box)}
+}
+if(vv){vv.addEventListener('resize',fitKeyboard);vv.addEventListener('scroll',fitKeyboard);box.addEventListener('focus',fitKeyboard);box.addEventListener('blur',fitKeyboard);fitKeyboard()}
 
 // ---- Quick phrases ---------------------------------------------------------------------
 // The list lives on the computer and arrives with its state. Tap sends the phrase
