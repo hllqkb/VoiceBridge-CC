@@ -37,7 +37,7 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .card:focus-within{border-color:var(--accent-hi)}
 .composer{padding:16px 16px 14px}
 /* Fixed height: long text scrolls inside the box instead of pushing the buttons down. */
-#draft{height:118px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 0}
+#draft{height:92px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 0}
 /* Where the text in the box stands: on the computer, changed since, or on its way */
 .segline{display:flex;align-items:center;gap:8px;min-height:30px;margin:8px 0 -4px;font-size:13px;line-height:1.45;color:var(--muted)}
 .segline i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ok)}
@@ -69,10 +69,11 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .typing #app{flex:1;min-height:0;display:flex;flex-direction:column}
 .typing #msg{order:-1;min-height:0;margin:0 6px 6px}
 .typing #msg:empty{margin:0}
-.typing .composer{flex:1;min-height:0;display:flex;flex-direction:column;margin:0 -10px;padding:10px 10px 8px;border-radius:22px 22px 26px 26px}
+.typing .composer{flex:0 1 auto;margin-top:auto!important;min-height:0;display:flex;flex-direction:column;margin:0 -10px;padding:10px 10px 8px;border-radius:22px 22px 26px 26px}
 .typing .segline{order:-2;margin:0 0 4px}
 .typing .tools{order:-1;margin:0 0 6px}
-.typing #draft{flex:1;height:auto;min-height:44px}
+/* A few lines are enough; spare height goes above the card so the buttons stay on the keyboard. */
+.typing #draft{flex:0 1 auto;height:96px;min-height:44px}
 .typing .actions{margin-top:8px}
 .typing .actions .big{min-height:84px;font-size:19px;border-radius:20px}
 .typing #phrases,.typing #liveSec,.typing #histSec{display:none}
@@ -178,7 +179,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .mini svg{width:16px;height:16px}
 .mini.del{color:var(--accent)}
 #diagList{margin:0;padding:0 16px 12px;list-style:none;font:12px/1.7 ui-monospace,Menlo,monospace;color:var(--muted)}
-@media(max-height:520px){#draft{height:76px}.tools{margin:6px 0 8px}.big{min-height:48px}.actions .big{min-height:60px}.sec{margin-top:16px}}
+@media(max-height:520px){#draft{height:64px}.tools{margin:6px 0 8px}.big{min-height:48px}.actions .big{min-height:60px}.sec{margin-top:16px}}
 </style></head>
 <body><main>
 <header class="bar"><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1>
