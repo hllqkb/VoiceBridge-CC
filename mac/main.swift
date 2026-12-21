@@ -34,6 +34,9 @@ let wssPort = port+3
 /// Public access: plain http and ws on loopback only, for cloudflared to forward to (Tunnel.swift).
 let publicPort = port+4
 let publicWSPort = port+5
+/// A tunnel connection that has not sent the key yet: how long it may stay and how many may wait.
+let publicHelloSeconds:Double = dryRun ? 3:10
+let publicPendingMax = 8
 let defaults = UserDefaults.standard
 let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
 let pageSource = try! Data(contentsOf: Bundle.main.url(forResource:"index",withExtension:"html")!)
@@ -1370,6 +1373,17 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             self.clientSeq+=1
             let cl=Client(c,self.clientSeq)
             cl.secure=secure;cl.pub=pub
+            if pub {
+                // Anyone on the internet can open this socket before proving the key: only a few may
+                // wait at once, and each has a few seconds to say hello with the right key.
+                if self.clients.values.filter({$0.pub && !$0.authed}).count>=publicPendingMax {
+                    self.publicRefused("ws: \(publicPendingMax) connections already waiting for a key")
+                    c.cancel();return
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+publicHelloSeconds){ [weak self,weak cl] in
+                    if let self,let cl,!cl.authed {self.drop(cl,"no key within \(Int(publicHelloSeconds))s")}
+                }
+            }
             self.clients[ObjectIdentifier(cl)]=cl
             c.stateUpdateHandler={ [weak self,weak cl] state in
                 guard let self,let cl else{return}
