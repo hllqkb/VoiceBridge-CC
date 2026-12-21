@@ -18,6 +18,8 @@ import ServiceManagement
 // --after-restart         set by the restart helper: wait a few seconds for the old copy to exit
 // --show-window           with --dryrun: open the window as the real app does (for tests)
 // --dock                  with --dryrun: show the Dock icon as the real app does (for tests)
+// --public-host HOST      with --dryrun: public access on for HOST (listeners only, never cloudflared)
+// --public STATE          with --render-window: draw public access as on, connecting, off or unset
 let launchArgs = CommandLine.arguments
 func argValue(_ name:String)->String? {
     guard let i=launchArgs.firstIndex(of:name), i+1<launchArgs.count else{return nil}
@@ -29,6 +31,9 @@ let wsPort = port+1
 /// https and wss sit two ports above their plain counterparts.
 let tlsPort = port+2
 let wssPort = port+3
+/// Public access: plain http and ws on loopback only, for cloudflared to forward to (Tunnel.swift).
+let publicPort = port+4
+let publicWSPort = port+5
 let defaults = UserDefaults.standard
 let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
 let pageSource = try! Data(contentsOf: Bundle.main.url(forResource:"index",withExtension:"html")!)
@@ -235,6 +240,8 @@ final class Client {
     var messages=0
     var gone=false
     var secure=false
+    /// Came in through the tunnel (the loopback public listener).
+    var pub=false
     init(_ c:NWConnection,_ n:Int){conn=c;self.n=n}
 }
 typealias Reply=([String:Any])->Void
@@ -302,7 +309,13 @@ let compactKey = dryRun ? "winCompact-dryrun":"winCompact"
 let topLeftKey = dryRun ? "winTopLeft-dryrun":"winTopLeft"
 let autoCollapseKey = dryRun ? "autoCollapse-dryrun":"autoCollapse"
 let dockKey = dryRun ? "showInDock-dryrun":"showInDock"
-let fullSize = NSSize(width:420,height:844)
+// Public access: the host name tunnel-setup.sh wrote, and whether the user switched it on.
+let publicHostKey = dryRun ? "publicHost-dryrun":"publicHost"
+let publicOnKey = dryRun ? "publicOn-dryrun":"publicOn"
+let publicHostFlag = dryRun ? argValue("--public-host").flatMap(normalizePublicHost):nil
+/// Where the user is sent from the window when public access is not set up yet.
+let publicHelpURL = URL(string:"https://github.com/hllqkb/VoiceBridge-CC#readme")!
+let fullSize = NSSize(width:420,height:880)
 let compactSize = NSSize(width:320,height:48)
 let rendering = argValue("--render-window") != nil
 let phrasesName = dryRun ? "phrases-dryrun":"phrases"
@@ -327,6 +340,19 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
     var wsListener:NWListener?
     var tlsListener:NWListener?
     var wssListener:NWListener?
+    // Public access (see Tunnel.swift): loopback listeners and the cloudflared child.
+    var publicListener:NWListener?
+    var publicWSListener:NWListener?
+    lazy var tunnel:TunnelRunner={
+        let r=TunnelRunner(configURL:tunnelConfigURL(dataDir:dataDir),pidURL:dataDir.appendingPathComponent("cloudflared.pid"))
+        r.log={vlog($0)}
+        r.changed={ [weak self] _ in self?.refreshWindow()}
+        return r
+    }()
+    /// Wrong keys over the internet are logged, but at most one line every 10 s.
+    var publicNoise=LogThrottle(every:10)
+    var publicItems=[NSMenuItem]()
+    var termSource:DispatchSourceSignal?
     /// Server identity for https; nil when it could not be set up (https is then simply off).
     var tlsIdentity:sec_identity_t?
     var caData:Data?
@@ -504,6 +530,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             loginMenuItem?.target=self
             let dock=menu.addItem(withTitle:t("menu_dock","Show in Dock"),action:#selector(toggleDock),keyEquivalent:"")
             dock.target=self;dockItems.append(dock)
+            let pub=menu.addItem(withTitle:t("menu_public","Public access"),action:#selector(togglePublic),keyEquivalent:"")
+            pub.target=self;publicItems.append(pub)
             devicesMenuItem=menu.addItem(withTitle:t("menu_devices","Remembered phones"),action:nil,keyEquivalent:"")
             menu.addItem(.separator())
             for (name,action) in [
@@ -529,11 +557,31 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         window.delegate=self
         applyChrome()
         connect()
+        if !rendering {
+            // A copy that crashed may have left its cloudflared running.
+            if !dryRun {
+                tunnel.stopStale()
+                // A plain kill (SIGTERM) becomes a normal quit, so cloudflared goes down with the app.
+                signal(SIGTERM,SIG_IGN)
+                let term=DispatchSource.makeSignalSource(signal:SIGTERM,queue:.main)
+                term.setEventHandler{NSApp.terminate(nil)}
+                term.resume();termSource=term
+            }
+            applyPublic("launch")
+            lastPublicState=publicState
+        }
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(environmentChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(shownBySecondLaunch),name:showWindowNote,object:nil)
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in
             guard let self else{return}
             if address() != self.ip || self.listener==nil || self.wsListener==nil || (self.tlsIdentity != nil && (self.tlsListener==nil || self.wssListener==nil)) {self.connect()}
+            if !rendering {
+                if self.publicWanted && (self.publicListener==nil || self.publicWSListener==nil) {self.applyPublic("listener missing")}
+                // Waiting for mac/tunnel-setup.sh or for cloudflared to be installed: pick it up by itself.
+                if self.publicWanted && !dryRun && [.noBinary,.noConfig].contains(self.tunnel.state) {self.tunnel.start()}
+                let pub=self.publicState
+                if pub != self.lastPublicState {self.lastPublicState=pub;self.refreshWindow()}
+            }
             // The code is only on screen in the full window, so only that keeps pairing open.
             if self.window.isVisible && !self.compact {self.armedUntil=Date().addingTimeInterval(600)}
             // Cheap periodic re-check: Accessibility grant, focused window, idle session.
@@ -559,6 +607,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         } else if !quiet && (!dryRun || launchArgs.contains("--show-window")) {present()}
         // The system may still bring a freshly launched app forward: a quiet one gives the focus back.
         if quiet {DispatchQueue.main.asyncAfter(deadline:.now()+0.3){if NSApp.isActive && !self.window.isVisible {NSApp.deactivate()}}}
+    }
+    /// Quit, the restart path and logout all come through here: cloudflared goes with the app.
+    func applicationWillTerminate(_ notice:Notification){
+        if !dryRun && !rendering && tunnel.state != .stopped {tunnel.stop(quitting:true)}
     }
     /// Clicking the Dock icon.
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
@@ -609,6 +661,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         add(appMenu,t("menu_show_bar","Show status bar"),#selector(showBar))
         loginItems.append(add(appMenu,t("menu_login","Launch at login"),#selector(toggleLogin)))
         dockItems.append(add(appMenu,t("menu_dock","Show in Dock"),#selector(toggleDock)))
+        publicItems.append(add(appMenu,t("menu_public","Public access"),#selector(togglePublic)))
         add(appMenu,t("menu_ax","Enable Accessibility"),#selector(permission))
         add(appMenu,t("menu_restart","Restart VoiceBridge"),#selector(restartFromMac))
         appMenu.addItem(.separator())
@@ -711,7 +764,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         // The tray menu shows the pairing code, so opening it keeps pairing open.
         if menu===trayMenu {armedUntil=Date().addingTimeInterval(600)}
         let serving = !ip.isEmpty
-        linkItem?.title=t("menu_copy_link","Copy link")+"   "+(serving ? url:"-");linkItem?.isEnabled=serving
+        let linkOK=serving || publicState == .live
+        linkItem?.title=t("menu_copy_link","Copy link")+"   "+(linkOK ? shownURL:"-");linkItem?.isEnabled=linkOK
         codeItem?.title=t("menu_copy_code","Copy pairing code")+"   "+spaced(code);codeItem?.isEnabled=serving
         autoCollapseItem?.state=autoCollapse ? .on:.off
         // Read fresh each time: the user may have changed it in System Settings.
@@ -720,6 +774,15 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         loginMenuItem?.title=t("menu_login","Launch at login")+(login == .needsApproval ? t("login_needs_approval"," (allow it in System Settings)"):"")
         for item in loginItems {item.state=login == .on ? .on:.off;item.title=t("menu_login","Launch at login")+(login == .needsApproval ? t("login_needs_approval"," (allow it in System Settings)"):"")}
         for item in dockItems {item.state=wantsDock ? .on:.off}
+        let pub=publicState
+        let pubNote:String
+        switch pub {
+        case .live:pubNote="   "+(publicHost ?? "")
+        case .connecting:pubNote="   "+t("public_connecting","Connecting…")
+        case .unset:pubNote="   "+t("public_unset","Not set up")
+        case .off:pubNote=""
+        }
+        for item in publicItems {item.state=publicOn ? .on:.off;item.title=t("menu_public","Public access")+pubNote}
         devicesMenuItem?.title=t("menu_devices","Remembered phones")+"   \(known.count)"
         devicesMenuItem?.submenu=devicesMenu()
     }
@@ -838,7 +901,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         b.attributedTitle=NSAttributedString(string:t("copied","Copied"),attributes:old.attributes(at:0,effectiveRange:nil))
         DispatchQueue.main.asyncAfter(deadline:.now()+1.4){b.attributedTitle=old}
     }
-    @objc func copyLink(_ sender:Any?){copyToClipboard(url,sender)}
+    @objc func copyLink(_ sender:Any?){copyToClipboard(shownURL,sender)}
     @objc func copyCode(_ sender:Any?){copyToClipboard(code,sender)}
     /// Exchanges the short code for the pairing key. Wrong guesses are counted
     /// across all phones: five within a minute close the door for a while.
@@ -910,17 +973,19 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         // 1. Heading
         label("VoiceBridge",in:view,NSRect(x:inset,y:H-68,width:W-inset*2,height:20),serif(14,.medium),accent)
         label(t("win_title","Scan with your phone"),in:view,NSRect(x:inset,y:H-108,width:W-inset*2,height:34),serif(24,.semibold),ink)
-        label(t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),in:view,NSRect(x:inset,y:H-150,width:W-inset*2,height:36),.systemFont(ofSize:13),muted)
+        // Public access connected: the QR code and the link are the https address, which works on any network.
+        let pubState=publicState,pubLive=pubState == .live
+        label(pubLive ? t("win_sub_public","Works on any network: scan with your phone's browser"):t("win_sub","Put your phone and computer on the same Wi-Fi, then scan"),in:view,NSRect(x:inset,y:H-150,width:W-inset*2,height:36),.systemFont(ofSize:13),muted)
         // 2. QR code
         let cardSize:CGFloat=200
         let card=box(NSRect(x:(W-cardSize)/2,y:H-164-cardSize,width:cardSize,height:cardSize),.white,radius:22)
         card.shadow={let s=NSShadow();s.shadowColor=NSColor.black.withAlphaComponent(dark ? 0.35:0.08);s.shadowBlurRadius=18;s.shadowOffset=NSSize(width:0,height:-6);return s}()
         let serving = !ip.isEmpty && listener?.state == .ready
-        if serving {
+        if serving || pubLive {
             let f=CIFilter(name:"CIQRCodeGenerator")!
             // Rendered previews must not carry the real pairing key.
             let secret=argValue("--render-window") == nil ? key:"preview"
-            f.setValue(Data((url+"#"+secret).utf8),forKey:"inputMessage")
+            f.setValue(Data((shownURL+"#"+secret).utf8),forKey:"inputMessage")
             f.setValue("M",forKey:"inputCorrectionLevel")
             let raw=f.outputImage!
             let scale=floor((cardSize-36)/raw.extent.width)
@@ -942,23 +1007,23 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             b.attributedTitle=NSAttributedString(string:title,attributes:[.foregroundColor:filled ? NSColor.white:muted,.font:NSFont.systemFont(ofSize:12.5,weight:.medium),.paragraphStyle:para])
             return b
         }
-        label(t("pair_manual","No camera? Open the link in your phone browser and enter the code"),in:view,NSRect(x:inset+4,y:card.frame.minY-20-16,width:W-inset*2-8,height:16),.systemFont(ofSize:12),faint,.left)
+        label(pubLive ? t("pair_manual_public","Away from this Wi-Fi, only the QR code pairs"):t("pair_manual","No camera? Open the link in your phone browser and enter the code"),in:view,NSRect(x:inset+4,y:card.frame.minY-20-16,width:W-inset*2-8,height:16),.systemFont(ofSize:12),faint,.left)
         let pairH:CGFloat=58
         let pairGroup=box(NSRect(x:inset,y:card.frame.minY-44-pairH*2,width:W-inset*2,height:pairH*2),surface,radius:16)
         let pairLine=NSView(frame:NSRect(x:16,y:pairH,width:pairGroup.frame.width-16,height:1))
         pairLine.wantsLayer=true;pairLine.layer?.backgroundColor=line.cgColor;pairGroup.addSubview(pairLine)
         let preview=argValue("--render-window") != nil
-        func pairRow(_ index:Int,_ name:String,_ value:String,_ font:NSFont,_ action:Selector){
+        func pairRow(_ index:Int,_ name:String,_ value:String,_ font:NSFont,_ action:Selector,copyable:Bool){
             let y0:CGFloat=index==0 ? pairH:0
             label(name,in:pairGroup,NSRect(x:16,y:y0+35,width:200,height:15),.systemFont(ofSize:11.5),faint,.left)
             let v=label(value,in:pairGroup,NSRect(x:16,y:y0+7,width:pairGroup.frame.width-32-66,height:26),font,ink,.left)
             v.maximumNumberOfLines=1;v.isSelectable=true
-            if serving {pairGroup.addSubview(pill(t("copy","Copy"),action,NSRect(x:pairGroup.frame.width-16-58,y:y0+15,width:58,height:28),filled:false))}
+            if copyable {pairGroup.addSubview(pill(t("copy","Copy"),action,NSRect(x:pairGroup.frame.width-16-58,y:y0+15,width:58,height:28),filled:false))}
         }
-        pairRow(0,t("row_link","Link"),serving ? url:"-",.monospacedDigitSystemFont(ofSize:15,weight:.medium),#selector(copyLink(_:)))
-        pairRow(1,t("row_code","Pairing code"),serving ? spaced(preview ? "482913":code):"-",.monospacedDigitSystemFont(ofSize:22,weight:.semibold),#selector(copyCode(_:)))
+        pairRow(0,t("row_link","Link"),serving || pubLive ? shownURL:"-",.monospacedDigitSystemFont(ofSize:15,weight:.medium),#selector(copyLink(_:)),copyable:serving || pubLive)
+        pairRow(1,pubLive ? t("row_code_lan","Pairing code · same Wi-Fi only"):t("row_code","Pairing code"),serving ? spaced(preview ? "482913":code):"-",.monospacedDigitSystemFont(ofSize:22,weight:.semibold),#selector(copyCode(_:)),copyable:serving)
         // 4. Status and settings: labelled rows in one group
-        let rowH:CGFloat=46,rows:CGFloat=4
+        let rowH:CGFloat=44,rows:CGFloat=5
         let group=box(NSRect(x:inset,y:pairGroup.frame.minY-14-rowH*rows,width:W-inset*2,height:rowH*rows),surface,radius:16)
         for i in 1..<Int(rows) {
             let divider=NSView(frame:NSRect(x:16,y:rowH*CGFloat(i),width:group.frame.width-16,height:1))
@@ -967,7 +1032,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let half=(group.frame.width-32)/2
         func rowY(_ index:Int)->CGFloat {rowH*(rows-1-CGFloat(index))}
         func row(_ index:Int,_ name:String,_ value:String,_ color:NSColor){
-            let y=rowY(index)+13
+            let y=rowY(index)+(rowH-20)/2
             label(name,in:group,NSRect(x:16,y:y,width:half-20,height:20),.systemFont(ofSize:13.5,weight:.medium),ink,.left)
             if !value.isEmpty {label(value,in:group,NSRect(x:16+half-60,y:y,width:half+60,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),color,.right)}
         }
@@ -975,19 +1040,37 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let isTrusted=trusted(); lastTrusted=isTrusted
         row(1,t("row_paste","Auto-paste"),isTrusted ? t("state_on","On"):"",okGreen)
         if !isTrusted {
-            group.addSubview(pill(t("enable_ax","Enable in Settings"),#selector(permission),NSRect(x:group.frame.width-16-132,y:rowY(1)+8,width:132,height:30),filled:true))
+            group.addSubview(pill(t("enable_ax","Enable in Settings"),#selector(permission),NSRect(x:group.frame.width-16-132,y:rowY(1)+(rowH-30)/2,width:132,height:30),filled:true))
         }
-        func rowButton(_ index:Int,_ title:String,_ action:Selector,filled:Bool){
+        @discardableResult func rowButton(_ index:Int,_ title:String,_ action:Selector,filled:Bool)->CGFloat {
             let w=max(64,ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12.5,weight:.medium)]).width)+28)
-            group.addSubview(pill(title,action,NSRect(x:group.frame.width-16-w,y:rowY(index)+9,width:w,height:28),filled:filled))
+            group.addSubview(pill(title,action,NSRect(x:group.frame.width-16-w,y:rowY(index)+(rowH-28)/2,width:w,height:28),filled:filled))
+            return w
         }
         let login=rendering && launchArgs.contains("--login-on") ? LoginState.on:LoginItem.state
         row(2,t("row_login","Launch at login"),"",muted)
         rowButton(2,login == .on ? t("login_on","On · turn off"):(login == .needsApproval ? t("login_approve","Allow in Settings"):t("login_off","Turn on")),#selector(toggleLogin),filled:false)
         row(3,t("row_devices","Remembered phones"),"",muted)
         let count=rendering ? (Int(argValue("--known") ?? "") ?? known.count):known.count
-        label(t("devices_count","{n}").replacingOccurrences(of:"{n}",with:"\(count)"),in:group,NSRect(x:16+half-60,y:rowY(3)+13,width:half+60-84,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),muted,.right)
+        label(t("devices_count","{n}").replacingOccurrences(of:"{n}",with:"\(count)"),in:group,NSRect(x:16+half-60,y:rowY(3)+(rowH-20)/2,width:half+60-84,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),muted,.right)
         rowButton(3,t("devices_manage","Manage"),#selector(showDevicesMenu(_:)),filled:false)
+        // Public access through the tunnel: state on the left of the button, which turns it on or off
+        // (or, before mac/tunnel-setup.sh has run, leads to the setup steps).
+        row(4,t("row_public","Public access"),"",muted)
+        let pubButton=publicOn ? t("public_turn_off","Turn off"):(pubState == .unset ? t("public_help","How to set up"):t("public_turn_on","Turn on"))
+        let pubW=rowButton(4,pubButton,#selector(togglePublic),filled:false)
+        var pubText=t("public_state_off","Off"),pubColor=muted
+        switch pubState {
+        case .off:break
+        case .unset:pubText=t("public_unset","Not set up");if publicOn {pubColor=warn}
+        case .connecting:pubText=t("public_connecting","Connecting…");pubColor=warn
+        case .live:pubText=t("public_live","On · {host}").replacingOccurrences(of:"{host}",with:publicHost ?? "");pubColor=okGreen
+        }
+        // A host name can be long: the state may use everything between the row name and the button.
+        let pubName=t("row_public","Public access")
+        let pubX=16+ceil((pubName as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13.5,weight:.medium)]).width)+12
+        let pubLabel=label(pubText,in:group,NSRect(x:pubX,y:rowY(4)+(rowH-20)/2,width:group.frame.width-16-pubW-8-pubX,height:20),.monospacedDigitSystemFont(ofSize:13,weight:.regular),pubColor,.right)
+        pubLabel.maximumNumberOfLines=1;pubLabel.lineBreakMode = .byTruncatingMiddle;pubLabel.toolTip=pubText
         // 5. How to use
         let tipTop=group.frame.minY-22
         label(t("how_title","HOW TO USE"),in:view,NSRect(x:inset+4,y:tipTop-16,width:W-inset*2-8,height:16),.systemFont(ofSize:11,weight:.medium),faint,.left)
@@ -1098,14 +1181,69 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         defaults.set(NSStringFromPoint(NSPoint(x:window.frame.minX,y:window.frame.maxY)),forKey:topLeftKey)
     }
 
+    // ---- Public access ----
+    // Off unless the user turns it on. Then two more listeners on 127.0.0.1 (http and ws, port+4
+    // and port+5) take what cloudflared forwards from https://<publicHost>/, and cloudflared runs
+    // as a child process. They are independent of the LAN listeners and of the LAN address.
+    /// The public host name, or nil when none is set. A dry-run started with --public-host uses that.
+    var publicHost:String? {
+        if rendering {return argValue("--public")=="unset" ? nil:"vb.example.com"}
+        if let h=publicHostFlag {return h}
+        return defaults.string(forKey:publicHostKey).flatMap(normalizePublicHost)
+    }
+    var publicOn:Bool {
+        if rendering {return ["on","connecting"].contains(argValue("--public") ?? "")}
+        return publicHostFlag != nil || defaults.bool(forKey:publicOnKey)
+    }
+    /// The loopback listeners exist only while public access is on and a host name is set.
+    var publicWanted:Bool {publicOn && publicHost != nil}
+    var publicState:PublicStatus {
+        if rendering {
+            switch argValue("--public") ?? "off" {case "on":return .live;case "connecting":return .connecting;case "unset":return .unset;default:return .off}
+        }
+        // The dry-run never starts cloudflared: with a host name it counts as connected.
+        if dryRun {return publicStatus(on:publicOn,host:publicHost,configFound:true,binaryFound:true,connected:true)}
+        return publicStatus(on:publicOn,host:publicHost,configFound:FileManager.default.fileExists(atPath:tunnel.configURL.path),binaryFound:tunnel.locate() != nil,connected:tunnel.state == .connected)
+    }
+    var publicURL:String {"https://\(publicHost ?? "")/"}
+    /// What the QR code and the Link row carry: the public address while it answers, else the LAN one.
+    var shownURL:String {publicState == .live ? publicURL:url}
+    var lastPublicState:PublicStatus?
+    /// Brings the loopback listeners and cloudflared in line with the settings.
+    func applyPublic(_ why:String){
+        if publicWanted {
+            if publicListener==nil {publicListener=startHTTP(secure:false,pub:true)}
+            if publicWSListener==nil {publicWSListener=startWebSocket(secure:false,pub:true)}
+            if !dryRun {tunnel.start()}
+        } else {
+            if publicListener != nil || publicWSListener != nil {vlog("public access off (\(why))")}
+            publicListener?.cancel();publicWSListener?.cancel();publicListener=nil;publicWSListener=nil
+            for c in clients.values where c.pub {drop(c,"public access off")}
+            if !dryRun && tunnel.state != .stopped {tunnel.stop()}
+        }
+        refreshWindow()
+    }
+    @objc func togglePublic(){
+        // Nothing to switch on before mac/tunnel-setup.sh has run: show how to set it up instead.
+        if !publicOn && publicState == .unset {NSWorkspace.shared.open(publicHelpURL);return}
+        defaults.set(!publicOn,forKey:publicOnKey)
+        vlog("setting publicOn=\(publicOn) host=\(publicHost ?? "-")")
+        applyPublic("toggle")
+    }
+    /// Refusals on the public listeners come from the internet: logged, at most one line every 10 s.
+    func publicRefused(_ what:String){
+        guard let skipped=publicNoise.allow(now:Date().timeIntervalSince1970) else{return}
+        vlog("public: refused \(what)\(skipped>0 ? " (\(skipped) more refused since the last line)":"")")
+    }
+
     // ---- Listeners ----
     // Four ports: http and ws as before, plus https and wss (same handlers behind TLS)
-    // once the local certificate is ready.
+    // once the local certificate is ready. Public access adds two loopback ones (above).
     var origins:Set<String> {["http://\(ip):\(port)","https://\(ip):\(tlsPort)"]}
     func connect(){
         for l in [listener,wsListener,tlsListener,wssListener] {l?.cancel()}
         listener=nil;wsListener=nil;tlsListener=nil;wssListener=nil
-        for c in clients.values {drop(c,"listener restart")}
+        for c in clients.values where !c.pub {drop(c,"listener restart")}
         ip=address()
         vlog("connect ip=\(ip)")
         guard !ip.isEmpty else{return}
@@ -1129,7 +1267,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         tlsIdentity=wrapped
         vlog("tls: https ready on \(tlsPort), wss on \(wssPort), self-check=\(tls.selfCheck(ip:ip))")
     }
-    func parameters(_ localPort:Int,secure:Bool,keepalive:Bool)->NWParameters? {
+    /// `host`: the address to bind; the LAN address unless given (the public listeners use loopback).
+    func parameters(_ localPort:Int,secure:Bool,keepalive:Bool,host:String?=nil)->NWParameters? {
         let tcp=NWProtocolTCP.Options()
         tcp.noDelay=true
         if keepalive {tcp.enableKeepalive=true;tcp.keepaliveIdle=15;tcp.keepaliveInterval=5;tcp.keepaliveCount=3}
@@ -1145,7 +1284,7 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         // Reply closes each connection from our side, so restarts find the port
         // held by TIME_WAIT sockets for ~30s unless address reuse is allowed.
         config.allowLocalEndpointReuse=true
-        config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(ip),port:NWEndpoint.Port(rawValue:UInt16(localPort))!)
+        config.requiredLocalEndpoint = .hostPort(host:NWEndpoint.Host(host ?? ip),port:NWEndpoint.Port(rawValue:UInt16(localPort))!)
         return config
     }
     func listenerFailed(_ service:NWListener){
@@ -1153,10 +1292,13 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         if wsListener === service {wsListener=nil}
         if tlsListener === service {tlsListener=nil}
         if wssListener === service {wssListener=nil}
+        if publicListener === service {publicListener=nil}
+        if publicWSListener === service {publicWSListener=nil}
     }
-    func startHTTP(secure:Bool)->NWListener? {
-        let localPort=secure ? tlsPort:port,name=secure ? "https listener":"listener"
-        guard let config=parameters(localPort,secure:secure,keepalive:false),let service=try? NWListener(using:config) else{vlog("\(name) could not be created");return nil}
+    /// `pub`: the public listener, plain http on 127.0.0.1 for cloudflared.
+    func startHTTP(secure:Bool,pub:Bool=false)->NWListener? {
+        let localPort=pub ? publicPort:(secure ? tlsPort:port),name=pub ? "public listener":(secure ? "https listener":"listener")
+        guard let config=parameters(localPort,secure:secure,keepalive:false,host:pub ? "127.0.0.1":nil),let service=try? NWListener(using:config) else{vlog("\(name) could not be created");return nil}
         service.stateUpdateHandler={ [weak self,weak service] state in
             vlog("\(name) \(state)")
             guard let self,let service else{return}
@@ -1169,7 +1311,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             var finished=false
             // A page that polls over HTTP does so about once a second while visible, so
             // a hole of a few seconds between arrivals means requests went missing on the way.
-            if case let .hostPort(host,_)=c.endpoint {
+            // Everything on the public listener comes from cloudflared, so it says nothing there.
+            if !pub,case let .hostPort(host,_)=c.endpoint {
                 let who="\(host)"
                 if let prev=self.lastHTTP[who] {
                     let gap=t0.timeIntervalSince(prev)
@@ -1184,27 +1327,37 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                 if !finished && !secure {vlog("http conn from \(c.endpoint) closed after 15s without a complete request")}
                 c.cancel()
             }
-            self.read(c,Data(),t0,secure){finished=true}
+            self.read(c,Data(),t0,secure,pub){finished=true}
         }
         service.start(queue:.main)
         return service
     }
     /// Persistent channel for the phone page: one long-lived TCP connection instead
     /// of a new one per request, so a lost SYN cannot stall an action for seconds.
-    func startWebSocket(secure:Bool)->NWListener? {
-        let name=secure ? "wss listener":"ws listener"
+    func startWebSocket(secure:Bool,pub:Bool=false)->NWListener? {
+        let name=pub ? "public ws listener":(secure ? "wss listener":"ws listener")
         let ws=NWProtocolWebSocket.Options()
         ws.autoReplyPing=true
         ws.maximumMessageSize=1<<20
         let allowed=origins
-        ws.setClientRequestHandler(.main){_,headers in
+        ws.setClientRequestHandler(.main){ [weak self] _,headers in
+            if pub {
+                // A browser always sends Origin with a WebSocket handshake; it must be the public page.
+                // Any path is accepted: cloudflared forwards /ws here.
+                let origin=headers.first{$0.name.lowercased()=="origin"}?.value
+                guard let self,let host=self.publicHost,publicOriginAllowed(origin,host:host,allowHTTP:dryRun,required:true) else{
+                    self?.publicRefused("ws origin=\(quoted(origin ?? "-",80))")
+                    return NWProtocolWebSocket.Response(status:.reject,subprotocol:nil)
+                }
+                return NWProtocolWebSocket.Response(status:.accept,subprotocol:nil)
+            }
             for h in headers where h.name.lowercased()=="origin" && !allowed.contains(h.value) {
                 vlog("ws rejected origin=\(h.value)")
                 return NWProtocolWebSocket.Response(status:.reject,subprotocol:nil)
             }
             return NWProtocolWebSocket.Response(status:.accept,subprotocol:nil)
         }
-        guard let config=parameters(secure ? wssPort:wsPort,secure:secure,keepalive:true) else{return nil}
+        guard let config=parameters(pub ? publicWSPort:(secure ? wssPort:wsPort),secure:secure,keepalive:true,host:pub ? "127.0.0.1":nil) else{return nil}
         config.defaultProtocolStack.applicationProtocols.insert(ws,at:0)
         guard let service=try? NWListener(using:config) else{vlog("\(name) could not be created");return nil}
         service.stateUpdateHandler={ [weak self,weak service] state in
@@ -1216,12 +1369,12 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             guard let self else{return}
             self.clientSeq+=1
             let cl=Client(c,self.clientSeq)
-            cl.secure=secure
+            cl.secure=secure;cl.pub=pub
             self.clients[ObjectIdentifier(cl)]=cl
             c.stateUpdateHandler={ [weak self,weak cl] state in
                 guard let self,let cl else{return}
                 switch state {
-                case .ready:vlog("ws#\(cl.n) open from \(c.endpoint) secure=\(secure) clients=\(self.clients.count)")
+                case .ready:vlog("ws#\(cl.n) open from \(c.endpoint) secure=\(secure)\(pub ? " public":"") clients=\(self.clients.count)")
                 case let .failed(e):self.drop(cl,"failed \(e)")
                 case .cancelled:self.drop(cl,"cancelled")
                 default:break
@@ -1274,7 +1427,10 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         let action=m["a"] as? String ?? ""
         let seq=m["n"]
         if !cl.authed {
-            guard action=="hello",(m["key"] as? String)==key else{
+            // Over the tunnel the key is compared in constant time; no lockout there (see Tunnel.swift).
+            let keyOK=cl.pub ? constantTimeEqual(m["key"] as? String ?? "",key):(m["key"] as? String)==key
+            guard action=="hello",keyOK else{
+                if cl.pub {publicRefused("wrong key over ws")}
                 wsSend(cl,json(["re":seq ?? NSNull(),"code":"rescan"]))
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.2){ [weak self] in self?.drop(cl,"bad pairing key")}
                 return
@@ -1285,7 +1441,8 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         }
         var m=m
         m["_secure"]=cl.secure
-        m["_ip"]=clientIP(cl.conn.endpoint)
+        m["_ip"]=cl.pub ? "":clientIP(cl.conn.endpoint)
+        if cl.pub {m["_public"]=true}
         handle(m){ [weak self,weak cl] out in
             guard let self,let cl else{return}
             var out=out
@@ -1301,8 +1458,11 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
                    "Cache-Control: no-store","X-Frame-Options: DENY","Referrer-Policy: no-referrer","Connection: close"]+extra
         c.send(content:Data((lines.joined(separator:"\r\n")+"\r\n\r\n").utf8)+data,completion:.contentProcessed{_ in c.cancel()})
     }
-    /// Static files. "/" is the app on both ports.
-    func serveFile(_ c:NWConnection,_ path:String,_ query:String,secure:Bool)->Bool {
+    /// Static files. "/" is the app on both ports. The public listener serves only what the
+    /// phone page itself loads: no certificate download, no https setup page.
+    func serveFile(_ c:NWConnection,_ path:String,_ query:String,secure:Bool,pub:Bool=false)->Bool {
+        if pub && (path=="/setup" || path=="/ca.crt") {return false}
+        if pub && path=="/ping" {reply(c,json(["ok":true]));return true}
         switch path {
         case "/","/index.html","/app":
             // Plain http is the default way in; /app is kept for links from earlier builds.
@@ -1332,33 +1492,48 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         }
         return true
     }
-    func read(_ c:NWConnection,_ prior:Data,_ t0:Date,_ secure:Bool,_ finished:@escaping()->Void){
+    func read(_ c:NWConnection,_ prior:Data,_ t0:Date,_ secure:Bool,_ pub:Bool,_ finished:@escaping()->Void){
         c.receive(minimumIncompleteLength:1,maximumLength:65536){ chunk,_,done,error in
             guard let chunk,error==nil,prior.count+chunk.count<=262144 else{finished();c.cancel();return}
             let data=prior+chunk
-            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0,secure,finished);return}
+            guard let marker=data.range(of:Data("\r\n\r\n".utf8)) else{self.read(c,data,t0,secure,pub,finished);return}
             let lines=String(decoding:data[..<marker.lowerBound],as:UTF8.self).components(separatedBy:"\r\n")
             var h=[String:String]()
             for line in lines.dropFirst(){
                 let pair=line.split(separator:":",maxSplits:1)
                 if pair.count==2{h[pair[0].lowercased()]=pair[1].trimmingCharacters(in:.whitespaces)}
             }
-            guard h["host"]==self.ip+":\(secure ? tlsPort:port)" else{finished();self.reply(c,Data(),403);return}
+            // The phone's address over the tunnel, as Cloudflare saw it: for the log only.
+            let farIP=String((h["cf-connecting-ip"] ?? "").prefix(45))
+            if pub {
+                guard let host=self.publicHost,publicHostMatches(h["host"],host:host) else{
+                    finished();self.publicRefused("host \(quoted(h["host"] ?? "-",80)) from \(farIP.isEmpty ? "-":farIP)");self.reply(c,Data(),403);return
+                }
+            } else {
+                guard h["host"]==self.ip+":\(secure ? tlsPort:port)" else{finished();self.reply(c,Data(),403);return}
+            }
             let reqParts=lines[0].split(separator:" ",maxSplits:2)
             let method=reqParts.first.map(String.init) ?? ""
             let target=reqParts.count>=2 ? reqParts[1].split(separator:"?",maxSplits:1,omittingEmptySubsequences:false).map(String.init):[""]
             let rawPath=target[0],query=target.count>1 ? target[1]:""
-            let originOK=h["origin"]==nil || self.origins.contains(h["origin"]!)
+            let originOK=pub ? publicOriginAllowed(h["origin"],host:self.publicHost ?? "",allowHTTP:dryRun,required:false)
+                             : h["origin"]==nil || self.origins.contains(h["origin"]!)
+            if pub && !originOK {finished();self.publicRefused("origin \(quoted(h["origin"] ?? "-",80)) from \(farIP.isEmpty ? "-":farIP)");self.reply(c,Data(),403);return}
             if method=="GET" {
                 finished()
-                if !self.serveFile(c,rawPath,query,secure:secure) {self.reply(c,Data(),404)}
+                if !self.serveFile(c,rawPath,query,secure:secure,pub:pub) {self.reply(c,Data(),404)}
                 return
+            }
+            if pub && method=="POST" && (rawPath=="/pair" || rawPath=="/known") {
+                // Over the internet only the long key from the QR code authenticates: the 6-digit code
+                // could be guessed, and the hardware-address lookup only means something on the LAN.
+                finished();self.reply(c,json(["code":"public"]),403);return
             }
             if method=="POST" && rawPath=="/pair" {
                 // No pairing key yet, so only the Host/Origin checks and the attempt limit apply.
                 guard originOK,let size=Int(h["content-length"] ?? ""),size>0,size<2000 else{finished();self.reply(c,Data(),403);return}
                 let body=data[marker.upperBound...]
-                if body.count<size{self.read(c,data,t0,secure,finished);return}
+                if body.count<size{self.read(c,data,t0,secure,pub,finished);return}
                 finished()
                 let m=((try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any]) ?? [:]
                 var who="\(c.endpoint)"
@@ -1368,18 +1543,23 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
             if method=="POST" && rawPath=="/known" {
                 // No key either: the answer depends only on which hardware address the request came from.
                 guard originOK,let size=Int(h["content-length"] ?? ""),size>0,size<2000 else{finished();self.reply(c,Data(),403);return}
-                if data[marker.upperBound...].count<size{self.read(c,data,t0,secure,finished);return}
+                if data[marker.upperBound...].count<size{self.read(c,data,t0,secure,pub,finished);return}
                 finished()
                 self.knownLookup(from:self.clientIP(c.endpoint)){out in self.reply(c,json(out))};return
             }
-            guard method=="POST",rawPath=="/api",h["x-pair"]==self.key,originOK,
-                  let size=Int(h["content-length"] ?? ""),size>0,size<250000 else{finished();self.reply(c,Data(),403);return}
+            let keyOK=pub ? constantTimeEqual(h["x-pair"] ?? "",self.key):h["x-pair"]==self.key
+            guard method=="POST",rawPath=="/api",keyOK,originOK,
+                  let size=Int(h["content-length"] ?? ""),size>0,size<250000 else{
+                if pub && method=="POST" && rawPath=="/api" && !keyOK {self.publicRefused("wrong key on /api from \(farIP.isEmpty ? "-":farIP)")}
+                finished();self.reply(c,Data(),403);return
+            }
             let body=data[marker.upperBound...]
-            if body.count<size{self.read(c,data,t0,secure,finished);return}
+            if body.count<size{self.read(c,data,t0,secure,pub,finished);return}
             finished()
             guard var args=(try? JSONSerialization.jsonObject(with:Data(body.prefix(size)))) as? [String:Any] else{self.reply(c,Data(),400);return}
             args["_secure"]=secure
-            args["_ip"]=self.clientIP(c.endpoint)
+            args["_ip"]=pub ? farIP:self.clientIP(c.endpoint)
+            if pub {args["_public"]=true}
             self.handle(args){out in self.reply(c,json(out))}
         }
     }
@@ -1546,7 +1726,12 @@ class Receiver:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate {
         case "hello":
             // `caps` is what the phone's browser reports: secure context, wake lock, service worker, display mode.
             let caps=(m["caps"] as? [String:Any]).map{String(String(decoding:json($0),as:UTF8.self).prefix(200))} ?? "-"
-            vlog("hello ua=\(quoted(m["ua"] as? String ?? "",120)) page=\(m["page"] as? String ?? "-") reconnects=\(m["reconnects"] ?? "-") https=\(m["_secure"] ?? "-") caps=\(caps)")
+            let viaPublic=(m["_public"] as? Bool)==true
+            let farIP=(m["_ip"] as? String).flatMap{$0.isEmpty ? nil:$0} ?? "-"
+            let via=viaPublic ? " via=public ip=\(farIP)":""
+            vlog("hello ua=\(quoted(m["ua"] as? String ?? "",120)) page=\(m["page"] as? String ?? "-") reconnects=\(m["reconnects"] ?? "-") https=\(m["_secure"] ?? "-") caps=\(caps)\(via)")
+            // Over the tunnel the requester's address says nothing about a phone on the LAN: nothing to remember.
+            if viaPublic {reply(["ok":true,"st":state(),"hist":ended]);return}
             // Every authenticated hello refreshes (or creates) the record of the phone's hardware address.
             rememberPhone(ip:m["_ip"] as? String ?? "",userAgent:m["ua"] as? String ?? ""){remembered in
                 reply(["ok":true,"st":self.state(),"hist":self.ended,"known":remembered])

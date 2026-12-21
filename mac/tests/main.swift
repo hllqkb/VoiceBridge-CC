@@ -1,5 +1,5 @@
-// Unit tests for EditPlan.swift and WindowState.swift.
-// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
+// Unit tests for EditPlan.swift, WindowState.swift, Targets.swift, Devices.swift and Tunnel.swift.
+// Run: swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/Tunnel.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
 import Foundation
 
 var failures = 0
@@ -190,6 +190,85 @@ expect("dock: on by default, off when the user turned it off", showsDockIcon(set
 expect("dock: dry-run and window renders only with --dock", !showsDockIcon(setting: true, dryRun: true, rendering: false, dockFlag: false) && !showsDockIcon(setting: nil, dryRun: false, rendering: true, dockFlag: false) && showsDockIcon(setting: false, dryRun: true, rendering: false, dockFlag: true))
 expect("activate: opens a hidden window, not during a quiet launch, not twice", shouldPresentOnActivate(windowVisible: false, now: 10, quietUntil: 5) && !shouldPresentOnActivate(windowVisible: false, now: 4, quietUntil: 5) && !shouldPresentOnActivate(windowVisible: true, now: 10, quietUntil: 0))
 expect("own app: by bundle id or by pid", isOwnApp(bid: ownBundleID, pid: 1, ownPid: 2) && isOwnApp(bid: "x.y", pid: 7, ownPid: 7) && !isOwnApp(bid: "com.googlecode.iterm2", pid: 7, ownPid: 8))
+
+// Public access (Tunnel.swift): what the loopback listeners accept, and the cloudflared supervisor.
+expect("public host: normalised, plain names only", normalizePublicHost(" VB.Example.com ") == "vb.example.com" && normalizePublicHost("vb.example.com:443") == nil
+       && normalizePublicHost("https://vb.example.com") == nil && normalizePublicHost("vb.example.com/x") == nil && normalizePublicHost("localhost") == nil
+       && normalizePublicHost("-a.example.com") == nil && normalizePublicHost("a..b.com") == nil && normalizePublicHost("") == nil && normalizePublicHost("vb.test") == "vb.test")
+expect("public host header: exact name, any case, never with a port", publicHostMatches("VB.example.com", host: "vb.example.com") && !publicHostMatches("vb.example.com:443", host: "vb.example.com")
+       && !publicHostMatches("evil.vb.example.com", host: "vb.example.com") && !publicHostMatches(nil, host: "vb.example.com") && !publicHostMatches("172.30.0.2:48627", host: "vb.example.com")
+       && !publicHostMatches("", host: ""))
+expect("public origin: https page only, http only in the dry-run", publicOriginAllowed("https://vb.example.com", host: "vb.example.com", allowHTTP: false, required: true)
+       && !publicOriginAllowed("http://vb.example.com", host: "vb.example.com", allowHTTP: false, required: false) && publicOriginAllowed("http://vb.example.com", host: "vb.example.com", allowHTTP: true, required: true)
+       && !publicOriginAllowed("https://vb.example.com.evil.io", host: "vb.example.com", allowHTTP: true, required: false) && !publicOriginAllowed("https://vb.example.com:8443", host: "vb.example.com", allowHTTP: false, required: false)
+       && !publicOriginAllowed("null", host: "vb.example.com", allowHTTP: true, required: false))
+expect("public origin: missing is fine for plain requests, refused for the WebSocket", publicOriginAllowed(nil, host: "vb.example.com", allowHTTP: false, required: false) && !publicOriginAllowed(nil, host: "vb.example.com", allowHTTP: false, required: true))
+expect("tunnel config: tunnel.yml in the data dir", tunnelConfigURL(dataDir: URL(fileURLWithPath: "/x/VoiceBridge")).path == "/x/VoiceBridge/tunnel.yml")
+expect("cloudflared: Homebrew places first, then PATH", findExecutable("cloudflared", path: "/usr/bin:/opt/x", isExecutable: { $0 == "/opt/x/cloudflared" || $0 == "/usr/local/bin/cloudflared" }) == "/usr/local/bin/cloudflared"
+       && findExecutable("cloudflared", path: "/usr/bin:/opt/x", isExecutable: { $0 == "/opt/x/cloudflared" }) == "/opt/x/cloudflared" && findExecutable("cloudflared", path: nil, isExecutable: { _ in false }) == nil)
+let cfgPath = "/Users/u/Library/Application Support/VoiceBridge/tunnel.yml"
+expect("stale pid: only cloudflared with our config", isOurTunnelCommand("/opt/homebrew/bin/cloudflared tunnel --no-autoupdate --grace-period 1s --config \(cfgPath) run", configPath: cfgPath)
+       && !isOurTunnelCommand("/opt/homebrew/bin/cloudflared tunnel --config /Users/u/other.yml run", configPath: cfgPath)
+       && !isOurTunnelCommand("/bin/bash /tmp/cloudflared tunnel --config \(cfgPath) run", configPath: cfgPath) && !isOurTunnelCommand("", configPath: cfgPath)
+       && !isOurTunnelCommand("/usr/bin/vim --config \(cfgPath) run", configPath: cfgPath))
+var tlog = TunnelLog()
+let tlines = ["2026-12-21T06:00:00Z INF Starting tunnel tunnelID=1111", "2026-12-21T06:00:01Z INF Registered tunnel connection connIndex=0 connection=a location=hkg01 protocol=quic",
+              "2026-12-21T06:00:01Z INF Registered tunnel connection connIndex=1 connection=b location=sin01 protocol=quic", "2026-12-21T06:05:00Z WRN Unregistered tunnel connection connIndex=0",
+              "2026-12-21T06:05:01Z WRN Unregistered tunnel connection connIndex=1"]
+let tchanges = tlines.map { tlog.read($0) }
+expect("tunnel log: connected on the first registered connection, lost when all are gone", tchanges == [false, true, false, false, true] && !tlog.connected)
+expect("tunnel backoff: 2 s doubling to 60 s", tunnelBackoff(nil) == 2 && tunnelBackoff(2) == 4 && tunnelBackoff(32) == 60 && tunnelBackoff(60) == 60)
+expect("public status: unset until host, tunnel.yml and cloudflared are all there", publicStatus(on: true, host: nil, configFound: true, binaryFound: true, connected: true) == .unset
+       && publicStatus(on: false, host: "a.b", configFound: false, binaryFound: true, connected: false) == .unset && publicStatus(on: true, host: "a.b", configFound: true, binaryFound: false, connected: false) == .unset)
+expect("public status: off, connecting, live", publicStatus(on: false, host: "a.b", configFound: true, binaryFound: true, connected: true) == .off
+       && publicStatus(on: true, host: "a.b", configFound: true, binaryFound: true, connected: false) == .connecting && publicStatus(on: true, host: "a.b", configFound: true, binaryFound: true, connected: true) == .live)
+var throttle = LogThrottle(every: 10)
+expect("log throttle: one line per 10 s, the rest counted", throttle.allow(now: 100) == 0 && throttle.allow(now: 101) == nil && throttle.allow(now: 109.9) == nil && throttle.allow(now: 110) == 2 && throttle.allow(now: 115) == nil)
+
+// The supervisor against a stand-in for cloudflared: a script that says it connected and waits.
+let fakeDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vb-tunnel-test-\(ProcessInfo.processInfo.processIdentifier)")
+try? FileManager.default.createDirectory(at: fakeDir, withIntermediateDirectories: true)
+let fakeCF = fakeDir.appendingPathComponent("cloudflared")
+func writeFake(_ body: String) {
+    try? ("#!/bin/sh\n" + body).write(to: fakeCF, atomically: true, encoding: .utf8)
+    chmod(fakeCF.path, 0o755)
+}
+func pump(_ seconds: Double, until done: () -> Bool = { false }) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end && !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+}
+writeFake("echo \"$@\" > \"$(dirname \"$0\")/args\"\necho 'INF Registered tunnel connection connIndex=0' >&2\nexec sleep 30\n")
+let runner = TunnelRunner(configURL: fakeDir.appendingPathComponent("tunnel.yml"), pidURL: fakeDir.appendingPathComponent("cloudflared.pid"))
+runner.locate = { fakeCF.path }
+var states = [TunnelRunner.State]()
+runner.changed = { states.append($0) }
+runner.start()
+expect("runner: no tunnel.yml is a state, not a crash", runner.state == .noConfig)
+try? "tunnel: x\n".write(to: runner.configURL, atomically: true, encoding: .utf8)
+runner.start()
+pump(5) { runner.state == .connected }
+let pidText = (try? String(contentsOf: runner.pidURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+let fakePid = Int32(pidText) ?? 0
+let passedArgs = (try? String(contentsOf: fakeDir.appendingPathComponent("args"), encoding: .utf8)) ?? ""
+expect("runner: connected from the log line, pid file written", runner.state == .connected && fakePid > 0 && kill(fakePid, 0) == 0)
+expect("runner: tunnel run with our config and no auto-update", passedArgs.trimmingCharacters(in: .whitespacesAndNewlines) == "tunnel --no-autoupdate --grace-period 1s --config \(runner.configURL.path) run")
+// The stand-in is a shell script, so its command line does not start with cloudflared: never stopped as stale.
+runner.stopStale()
+expect("runner: a pid that is not cloudflared with our config is left alone", kill(fakePid, 0) == 0)
+try? pidText.write(to: runner.pidURL, atomically: true, encoding: .utf8)
+runner.stop()
+pump(4) { kill(fakePid, 0) != 0 }
+expect("runner: stop ends the child and removes the pid file", runner.state == .stopped && kill(fakePid, 0) != 0 && !FileManager.default.fileExists(atPath: runner.pidURL.path))
+writeFake("exit 3\n")
+states = []
+runner.start()
+pump(3.5) { states.filter { $0 == .starting }.count >= 2 }
+expect("runner: an exited child is started again after 2 s", states.first == .starting && states.contains(.waiting) && states.filter { $0 == .starting }.count >= 2)
+runner.stop()
+expect("runner: stopped means no more restarts", runner.state == .stopped)
+pump(2.5)
+expect("runner: still stopped after the backoff", runner.state == .stopped)
+try? FileManager.default.removeItem(at: fakeDir)
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

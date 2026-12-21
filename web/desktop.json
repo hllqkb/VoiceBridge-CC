@@ -68,7 +68,19 @@
     "menu_window": "Window",
     "menu_minimize": "Minimize",
     "menu_close": "Close",
-    "menu_front": "Bring All to Front"
+    "menu_front": "Bring All to Front",
+    "menu_public": "Public access",
+    "row_public": "Public access",
+    "public_state_off": "Off",
+    "public_turn_on": "Turn on",
+    "public_turn_off": "Turn off",
+    "public_connecting": "Connecting…",
+    "public_live": "On · {host}",
+    "public_unset": "Not set up",
+    "public_help": "How to set up",
+    "win_sub_public": "Works on any network: scan with your phone's browser",
+    "row_code_lan": "Pairing code · same Wi-Fi only",
+    "pair_manual_public": "Away from this Wi-Fi, only the QR code pairs"
   },
   "zh": {
     "menu_pair": "手机扫码配对",
@@ -139,7 +151,19 @@
     "menu_window": "窗口",
     "menu_minimize": "最小化",
     "menu_close": "关闭",
-    "menu_front": "前置全部窗口"
+    "menu_front": "前置全部窗口",
+    "menu_public": "外网访问",
+    "row_public": "外网访问",
+    "public_state_off": "未开启",
+    "public_turn_on": "开启",
+    "public_turn_off": "关闭",
+    "public_connecting": "连接中…",
+    "public_live": "已开启 · {host}",
+    "public_unset": "未设置",
+    "public_help": "怎么设置",
+    "win_sub_public": "手机不用和电脑在同一个网络，用浏览器扫码打开",
+    "row_code_lan": "配对码 · 仅限同一 Wi-Fi",
+    "pair_manual_public": "不在同一 Wi-Fi 时只能扫码配对"
   },
   "zh-TW": {
     "menu_pair": "手機掃碼配對",
@@ -210,7 +234,19 @@
     "menu_window": "視窗",
     "menu_minimize": "縮到最小",
     "menu_close": "關閉",
-    "menu_front": "將全部移至最前"
+    "menu_front": "將全部移至最前",
+    "menu_public": "外網存取",
+    "row_public": "外網存取",
+    "public_state_off": "未開啟",
+    "public_turn_on": "開啟",
+    "public_turn_off": "關閉",
+    "public_connecting": "連線中…",
+    "public_live": "已開啟 · {host}",
+    "public_unset": "未設定",
+    "public_help": "如何設定",
+    "win_sub_public": "手機不用和電腦在同一個網路，用瀏覽器掃碼開啟",
+    "row_code_lan": "配對碼 · 僅限同一 Wi-Fi",
+    "pair_manual_public": "不在同一 Wi-Fi 時只能掃碼配對"
   },
   "es": {
     "menu_pair": "Vincular móvil",

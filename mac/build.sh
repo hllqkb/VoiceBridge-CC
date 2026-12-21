@@ -12,7 +12,7 @@ APP="$ROOT/dist/VoiceBridge.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-SOURCES=("$HERE/main.swift" "$HERE/EditPlan.swift" "$HERE/WindowState.swift" "$HERE/TLS.swift" "$HERE/Targets.swift" "$HERE/Devices.swift")
+SOURCES=("$HERE/main.swift" "$HERE/EditPlan.swift" "$HERE/WindowState.swift" "$HERE/TLS.swift" "$HERE/Targets.swift" "$HERE/Devices.swift" "$HERE/Tunnel.swift")
 # Target macOS 12 (the LSMinimumSystemVersion), not the build machine's own version.
 # VB_UNIVERSAL=1 builds for both Apple Silicon and Intel (the release build does this).
 if [ "${VB_UNIVERSAL:-0}" = "1" ]; then
@@ -29,6 +29,8 @@ sed "s/__VERSION__/${VERSION#v}/g" "$HERE/Info.plist" > "$APP/Contents/Info.plis
 cp "$HERE/Mic.icns" "$APP/Contents/Resources/Mic.icns"
 cp "$ROOT/web/index.html" "$ROOT/web/landing.html" "$ROOT/web/sw.js" "$ROOT/web/manifest.webmanifest" \
    "$ROOT/web/icon-192.png" "$ROOT/web/icon-512.png" "$ROOT/web/mic.png" "$ROOT/web/desktop.json" "$APP/Contents/Resources/"
+# Public access setup, shipped inside the app so a downloaded copy can run it too.
+cp "$HERE/tunnel-setup.sh" "$APP/Contents/Resources/tunnel-setup.sh"
 
 # Ad-hoc signature (no paid Apple developer account needed).
 codesign --force --deep --sign "${VB_SIGN_ID:--}" "$APP"
