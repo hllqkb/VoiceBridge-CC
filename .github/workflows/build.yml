@@ -16,10 +16,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests
         run: |
-          swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/tests/main.swift -o "$RUNNER_TEMP/vb-tests"
+          swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/Tunnel.swift mac/tests/main.swift -o "$RUNNER_TEMP/vb-tests"
           "$RUNNER_TEMP/vb-tests"
           swiftc mac/TLS.swift mac/tests/tls/main.swift -o "$RUNNER_TEMP/vb-tls-tests"
           "$RUNNER_TEMP/vb-tls-tests"
+          bash -n mac/tunnel-setup.sh
       - name: Build VoiceBridge.app (Apple Silicon and Intel)
         # No certificate in CI: the app gets an ad-hoc signature (see README, Download).
         run: |

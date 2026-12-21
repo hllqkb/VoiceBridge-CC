@@ -147,7 +147,7 @@ VB_SIGN_ID=<证书SHA-1> bash mac/build.sh 0.9.2
 测试：
 
 ```bash
-swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
+swiftc mac/EditPlan.swift mac/WindowState.swift mac/Targets.swift mac/Devices.swift mac/Tunnel.swift mac/tests/main.swift -o /tmp/vb-tests && /tmp/vb-tests
 # 协议测试：先起一个不碰键盘和剪贴板的dry-run实例，再跑
 dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48700 &
 node mac/tests/protocol.mjs <电脑的局域网IP>:48700
