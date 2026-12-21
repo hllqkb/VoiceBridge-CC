@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 const [host, portText] = (process.argv[2] || '').split(':'), port = +portText;
 const rd = k => execSync(`defaults read io.github.diegoyleowu.VoiceBridge ${k}`).toString().trim();
-const logFile = homedir() + '/Library/Logs/VoiceBridge-dryrun.log';
+const logFile = process.env.VB_LOG || homedir() + '/Library/Logs/VoiceBridge-dryrun.log';   // VB_LOG: an instance started with --log
 const logAt = readFileSync(logFile, 'utf8').length;
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + JSON.stringify(extra))); };

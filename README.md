@@ -155,6 +155,9 @@ NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/VoiceBridge-dryrun/ca.crt
 node mac/tests/switcher.mjs <电脑的局域网IP>:48700
 # 手机页面测试，要装Google Chrome，或者用环境变量CHROME指定浏览器
 node mac/tests/page.mjs <电脑的局域网IP>:48700
+# 外网访问测试：起一个带--public-host的dry-run实例（只开本机回环端口，不启动cloudflared）
+dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48770 --public-host vb.test &
+node mac/tests/public.mjs <电脑的局域网IP>:48770
 # 常用设备测试要一个锁定时间短的dry-run实例
 dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48760 --lockout-seconds 3 &
 NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/VoiceBridge-dryrun/ca.crt" node mac/tests/known.mjs <电脑的局域网IP>:48760
