@@ -104,6 +104,21 @@ c && c.s.close();
 ok('WebSocket with a foreign Origin is rejected', (await ws('https://evil.test')) === null);
 ok('WebSocket with no Origin is rejected', (await ws(null)) === null);
 ok('WebSocket with the LAN Origin is rejected', (await ws(`http://${ip}:${port}`)) === null);
+// A stranger can open the socket but not hold it: no key within 3 s (10 s outside the dry-run)
+// and it is closed, and only 8 may wait for a key at once.
+const closed = (s, ms) => new Promise(res => { if (s.readyState >= 2) return res(true); s.onclose = () => res(true); setTimeout(() => res(false), ms); });
+await sleep(3200);   // bare TCP connections from the port checks of an earlier run count as waiting until they time out
+const idle = await Promise.all(Array.from({ length: 8 }, () => ws(`https://${HOST}`)));
+ok('8 connections may wait for a key', idle.every(Boolean));
+const ninth = await ws(`https://${HOST}`);
+ok('a ninth waiting connection is closed at once', ninth === null || await closed(ninth.s, 1000));
+ok('a connection that never sends the key is closed', (await Promise.all(idle.filter(Boolean).map(x => closed(x.s, 5000)))).every(Boolean));
+c = await ws(`https://${HOST}`);
+m = c && await c.call({ a: 'hello', key, ua: 'public-test-ws' });
+await new Promise(res => setTimeout(res, 4000));
+m = c && await c.call({ a: 'status' });
+ok('a connection that sent the key stays open', !!(m && m.st));
+c && c.s.close();
 
 // 5. No lockout over the internet, but the noise is logged sparingly.
 at = logSince(0).length;
