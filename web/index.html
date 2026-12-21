@@ -37,7 +37,7 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .card:focus-within{border-color:var(--accent-hi)}
 .composer{padding:16px 16px 14px}
 /* Fixed height: long text scrolls inside the box instead of pushing the buttons down. */
-#draft{height:92px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 0}
+#draft{height:66px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 0}
 /* Where the text in the box stands: on the computer, changed since, or on its way */
 .segline{display:flex;align-items:center;gap:8px;min-height:30px;margin:8px 0 -4px;font-size:13px;line-height:1.45;color:var(--muted)}
 .segline i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ok)}
@@ -73,7 +73,7 @@ h1{font:600 21px/1.2 var(--serif);letter-spacing:-.01em;margin:0;display:flex;al
 .typing .segline{order:-2;margin:0 0 4px}
 .typing .tools{order:-1;margin:0 0 6px}
 /* A few lines are enough; spare height goes above the card so the buttons stay on the keyboard. */
-.typing #draft{flex:0 1 auto;height:96px;min-height:44px}
+.typing #draft{flex:0 1 auto;height:66px;min-height:44px}
 .typing .actions{margin-top:8px}
 .typing .actions .big{min-height:84px;font-size:19px;border-radius:20px}
 .typing #phrases,.typing #liveSec,.typing #histSec{display:none}
@@ -179,7 +179,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .mini svg{width:16px;height:16px}
 .mini.del{color:var(--accent)}
 #diagList{margin:0;padding:0 16px 12px;list-style:none;font:12px/1.7 ui-monospace,Menlo,monospace;color:var(--muted)}
-@media(max-height:520px){#draft{height:64px}.tools{margin:6px 0 8px}.big{min-height:48px}.actions .big{min-height:60px}.sec{margin-top:16px}}
+@media(max-height:520px){#draft{height:52px}.tools{margin:6px 0 8px}.big{min-height:48px}.actions .big{min-height:60px}.sec{margin-top:16px}}
 </style></head>
 <body><main>
 <header class="bar"><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><rect x="12.5" y="6.5" width="7" height="12" rx="3.5" fill="var(--on-accent)"/><path d="M9.5 15.5a6.5 6.5 0 0 0 13 0M16 22v3.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/></svg>VoiceBridge</h1>
@@ -199,7 +199,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 
 <div id="app">
 <section class="card composer" id="composer">
-<textarea id="draft" dir="auto" rows="3" autocapitalize="off"></textarea>
+<textarea id="draft" dir="auto" rows="2" autocapitalize="off"></textarea>
 <div class="segline" id="segLine" hidden><i></i><span id="segText" role="status"></span><button class="link" id="endSession" data-i="endSession"></button></div>
 <div class="tools"><small id="count"></small><button class="chip" id="undo" data-i="undo"></button><button class="chip" id="clear" data-i="clear"></button><button class="chip" id="newline" data-i="newline"></button></div>
 <div class="actions"><button class="big" id="paste" disabled></button><button class="big" id="send" data-i="send" disabled></button></div>
@@ -560,13 +560,18 @@ function tick(){
  }
  updateConn();renderPending();
 }
+// The app was updated: load the new page once, as soon as nothing typed would be lost
+// (on connect, or later when the box empties after a send).
+function reloadIfUpdated(s){
+ if(!(s&&s.page&&PAGE_TAG.length===8&&s.page!==PAGE_TAG&&(!box.value||(live&&box.value===live.text))&&!Q.length))return false;
+ let done='';try{done=sessionStorage.getItem('reloaded')||''}catch{}
+ if(done===s.page)return false;
+ try{sessionStorage.setItem('reloaded',s.page)}catch{}
+ location.reload();return true;
+}
 function onHello(r){
  if(typeof r.known==='boolean')helloKnown=r.known;
- if(r.st&&r.st.page&&PAGE_TAG.length===8&&r.st.page!==PAGE_TAG&&(!box.value||(live&&box.value===live.text))&&!Q.length){
-  // The app was updated: load the new page once.
-  let done='';try{done=sessionStorage.getItem('reloaded')||''}catch{}
-  if(done!==r.st.page){try{sessionStorage.setItem('reloaded',r.st.page)}catch{}location.reload();return}
- }
+ if(reloadIfUpdated(r.st))return;
  if(r.hist)mergeHist(r.hist);
  if(r.st)applyState(r.st);
  uploadDiag();pump();
@@ -692,6 +697,7 @@ function mergeHist(list){
 }
 function applyState(s){
  if(!s)return;
+ if(reloadIfUpdated(s))return;
  st=s;renderPhraseRow();checkRestart();
  const ss=s.sess;
  if(live&&live.sid){
