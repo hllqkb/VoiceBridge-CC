@@ -252,6 +252,8 @@ zh:{placeholder:'点这里，再按手机键盘上的麦克风说话',undo:'撤�
  scan:'请输入配对码，或扫描电脑上的二维码',rescan:'配对已失效，请重新输入配对码，或重新扫码',
  retrying:'连接不稳，正在重连。可以继续说，恢复后会自动送达。',
  sameWifi:'连不上电脑。请确认手机和电脑在同一个 Wi-Fi，并且电脑上的 VoiceBridge 在运行。',
+ scanPublic:'请扫描电脑上的二维码',rescanPublic:'配对已失效，请重新扫描电脑上的二维码',sameWifiPublic:'连不上电脑。请确认电脑上的 VoiceBridge 在运行，并且开着外网访问。',
+ pairLeadPublic:'用手机扫描电脑上 VoiceBridge 窗口里的二维码，就能连上。配对码只能在同一 Wi-Fi 下用',repairHintPublic:'在电脑菜单栏点 VoiceBridge 图标，选手机扫码配对，再用手机扫窗口里的二维码',
  endSession:'结束本段',segOn:'已在电脑上',segDirty:'有改动未发送',segSending:'正在发送',segWaiting:'待送达，连上电脑后发送',segEmpty:'电脑上这段已删掉',
  segHeld:'这段 10 分钟没动，已结束并放进历史。点输入框开始新的一段',upToDate:'已是最新',keptDraft:'这一段已结束，没发送的文字留在输入框里',editBack:'改动没能同步到电脑，文字已放回输入框',
  clearHist:'清空',copy:'复制',copyDone:'已复制到手机剪贴板',reuse:'放回输入框',
@@ -282,6 +284,8 @@ en:{placeholder:'Tap here, then use the mic on your phone keyboard and talk',und
  scan:'Enter the pairing code or scan the QR code on your computer',rescan:'Pairing expired. Enter the pairing code or scan the QR code again.',
  retrying:'Connection is unstable, reconnecting. Keep talking; your text will be delivered when it is back.',
  sameWifi:'Cannot reach the computer. Make sure phone and computer are on the same Wi-Fi and VoiceBridge is running.',
+ scanPublic:'Scan the QR code shown on the computer',rescanPublic:'Pairing has expired; scan the QR code on the computer again',sameWifiPublic:'Cannot reach the computer. Make sure VoiceBridge is running there with public access on.',
+ pairLeadPublic:'Scan the QR code in the VoiceBridge window on the computer to connect. The pairing code only works on the same Wi-Fi',repairHintPublic:'Click the VoiceBridge icon in the computer menu bar, choose Pair phone and scan the QR code shown there',
  endSession:'End entry',segOn:'On the computer',segDirty:'Changes not sent',segSending:'Sending',segWaiting:'Queued until the computer is reachable',segEmpty:'Deleted on the computer',
  segHeld:'Ended after 10 idle minutes and moved to History. Tap the box to start a new entry',upToDate:'Already up to date',keptDraft:'That entry ended; your unsent text stays in the box',editBack:'The change could not reach the computer; the text is back in the box',
  clearHist:'Clear',copy:'Copy',copyDone:'Copied to phone clipboard',reuse:'Reuse',
@@ -366,16 +370,21 @@ if('serviceWorker' in navigator&&window.isSecureContext){
 
 // ---- Connection: persistent WebSocket, HTTP as a fallback ------------------------
 const SECURE=location.protocol==='https:';
+// Public access: opened through the tunnel at https://<host>/ (the LAN page always has a port).
+// Then the WebSocket is /ws on the same origin, there is no https probe, and only the key from
+// the QR code pairs: the computer refuses /pair and /known over the internet.
+const PUBLIC=location.port==='';
+const sk=k=>PUBLIC&&S[k+'Public']?S[k+'Public']:S[k];
 // Plain http is the default. A phone that finished the https setup (flag set by /setup) is taken
 // to https when it opens the http address again, but only if https really answers.
-if(!SECURE){
+if(!SECURE&&!PUBLIC){
  if(WANT_PLAIN){try{localStorage.removeItem('preferHttps')}catch{}history.replaceState(null,'',location.pathname)}
  else if(raw('preferHttps')==='1'){
   const base='https://'+location.hostname+':'+((+location.port||80)+2)+'/',c=new AbortController(),timer=setTimeout(()=>c.abort(),1500);
   fetch(base+'ping',{cache:'no-store',signal:c.signal}).then(r=>{if(r.ok&&!box.value&&!live&&!Q.length)location.replace(base+(key?'#'+key:''))}).catch(()=>{}).finally(()=>clearTimeout(timer));
  }
 }
-const WS_URL=(SECURE?'wss://':'ws://')+location.hostname+':'+((+location.port||80)+1)+'/';
+const WS_URL=PUBLIC?(SECURE?'wss://':'ws://')+location.host+'/ws':(SECURE?'wss://':'ws://')+location.hostname+':'+((+location.port||80)+1)+'/';
 let link=null,ws=null,pend=new Set(),waiting=new Map(),seq=0;
 let attempts=0,wsFails=0,retryTimer=0,rescan=false,everUp=false,reconnects=0;
 let downSince=performance.now(),lastOkWall=0,lastPing=0,pingBusy=false,lastRtt=0,lastWsTry=0,httpBusy=false,httpFails=0,hiddenAt=0;
@@ -572,11 +581,11 @@ function updateConn(){
  if(!el('settings').hidden)renderSettings();
 }
 function baseMsg(){
- if(!key)return[S.scan,'note'];
- if(rescan)return[S.rescan,'note'];
+ if(!key)return[sk('scan'),'note'];
+ if(rescan)return[sk('rescan'),'note'];
  if(!link){
   const outage=performance.now()-downSince;
-  if(outage>=20000||(!everUp&&outage>=8000))return[S.sameWifi,'note'];
+  if(outage>=20000||(!everUp&&outage>=8000))return[sk('sameWifi'),'note'];
   if(everUp&&outage>=5000)return[S.retrying,''];
   return['',''];
  }
@@ -1044,7 +1053,7 @@ const codeBox=el('code');
 // page has no usable key (new address, http <-> https, cleared storage). See Devices.swift on the Mac.
 let knownBusy=false,knownAsked=false,helloKnown=null;
 async function askKnown(){
- if(knownBusy||knownAsked||(key&&!rescan))return;
+ if(PUBLIC||knownBusy||knownAsked||(key&&!rescan))return;
  knownBusy=knownAsked=true;renderPair();
  let r=null;
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),3000);
@@ -1064,12 +1073,12 @@ function renderPair(){
  el('pairView').hidden=!need;el('app').hidden=need;
  el('pairCancel').hidden=!(wantPair&&key&&!rescan);
  const left=Math.ceil((pairLockUntil-Date.now())/1000);
- el('pairMsg').textContent=left>0?S.pair_locked.replace('{n}',left):pairNote||(rescan?S.rescan:'');
+ el('pairMsg').textContent=left>0?S.pair_locked.replace('{n}',left):pairNote||(rescan?sk('rescan'):'');
  el('pairGo').disabled=pairBusy||left>0||codeBox.value.length!==6;
 }
 async function submitCode(){
  const code=codeBox.value;
- if(code.length!==6||pairBusy||Date.now()<pairLockUntil)return;
+ if(PUBLIC||code.length!==6||pairBusy||Date.now()<pairLockUntil)return;
  pairBusy=true;pairNote=S.pairChecking;renderPair();
  let r=null;
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),6000);
@@ -1113,6 +1122,8 @@ function renderSettings(){
  el('secSub').textContent=warned?S.secWarn:secure?(standalone()?S.secOnApp:S.secOn):canTLS?S.secOff:S.secNone;
  const plainBase='http://'+location.hostname+':'+(SECURE?+location.port-2:location.port)+'/';
  // Over https the same button leads back to plain http instead.
+ // Over the tunnel the page is already https with a real certificate: no http/https switch.
+ el('secBtn').closest('.item').hidden=PUBLIC;
  el('secBtn').hidden=!canTLS;el('secBtn').textContent=secure&&!warned?S.secPlain:S.secBtn;el('secBtn').href=secure&&!warned?plainBase+'?plain=1'+(key?'#'+key:''):plainBase+'setup';
  const canWake='wakeLock' in navigator;
  el('awakeSwitch').setAttribute('aria-checked',keepAwake&&canWake?'true':'false');el('awakeSwitch').setAttribute('aria-label',S.awake);el('awakeSwitch').disabled=!canWake;
@@ -1170,6 +1181,13 @@ function applyLang(){
 }
 
 // ---- Start -------------------------------------------------------------------------
+if(PUBLIC){
+ // No code entry over the internet: the pairing screen only says to scan the QR code.
+ const v=el('pairView');
+ v.querySelector('.lead').dataset.i='pairLeadPublic';
+ for(const n of[codeBox,el('pairGo'),v.querySelector('.steps li:last-child'),v.querySelector('.alt'),el('repairBtn')])n.hidden=true;
+ el('repairBtn').closest('.item').querySelector('small').dataset.i='repairHintPublic';
+}
 {const saved=LS.get('box',null);box.value=saved!=null?saved:live?live.text:''}
 applyLang();grow();
 if(key)openSocket();else askKnown();
