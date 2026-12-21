@@ -3,17 +3,20 @@
 // dry-run log, where every replayed edit is written with the resulting text field.
 // Start one:  dist/VoiceBridge.app/Contents/MacOS/VoiceBridge --dryrun --port 48700
 // Then run:   node mac/tests/page.mjs <lan-ip>:48700
+// With --public-host vb.test on the instance it also opens the page the way the tunnel serves it:
+// http://vb.test/ through a small local proxy standing in for cloudflared (/ws to port+5, the rest to port+4).
 // Needs Node 22+ and Google Chrome (or set CHROME to another Chromium binary).
 import {execSync, spawn} from 'node:child_process';
 import {readFileSync, existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
+import net from 'node:net';
 
 const host = process.argv[2];
 if (!host) { console.error('usage: node mac/tests/page.mjs <lan-ip>:<port>'); process.exit(2); }
 const [ip, port] = host.split(':');
 const key = execSync('defaults read io.github.diegoyleowu.VoiceBridge pair-dryrun').toString().trim();
-const logPath = homedir() + '/Library/Logs/VoiceBridge-dryrun.log';
+const logPath = process.env.VB_LOG || homedir() + '/Library/Logs/VoiceBridge-dryrun.log';   // VB_LOG: an instance started with --log
 const logSize = () => readFileSync(logPath, 'utf8').length;
 const logSince = at => readFileSync(logPath, 'utf8').slice(at);
 const dryKeys = text => (text.match(/DRY \S+ keys: .*$/gm) || []).map(l => l.replace(/^DRY \S+ keys: /, ''));
@@ -42,13 +45,29 @@ const front = extra => call({a: 'debug', trusted: true, pid: 4242, name: 'DryRun
 await front();
 await call({a: 'new', id: id()});
 
+// ---- Stand-in for cloudflared, when the instance has public access (--public-host vb.test) ----
+const tcpOpen = p => new Promise(resolve => { const c = net.connect({host: '127.0.0.1', port: p}); c.on('connect', () => { c.destroy(); resolve(true); }); c.on('error', () => resolve(false)); });
+const hasPublic = await tcpOpen(+port + 4);
+let proxy = null, proxyPort = 0;
+if (hasPublic) {
+  proxy = net.createServer(client => {
+    client.once('data', first => {
+      const up = net.connect({host: '127.0.0.1', port: /^GET \/ws[ ?]/.test(first.toString('latin1', 0, 12)) ? +port + 5 : +port + 4}, () => { up.write(first); client.pipe(up); up.pipe(client); });
+      up.on('error', () => client.destroy()); client.on('error', () => up.destroy());
+    });
+  });
+  await new Promise(r => proxy.listen(0, '127.0.0.1', r));
+  proxyPort = proxy.address().port;
+}
+
 // ---- Headless Chrome over the DevTools protocol ----
 const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const profile = mkdtempSync(join(tmpdir(), 'vb-page-test-'));
 const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run',
-  '--no-default-browser-check', '--lang=zh-CN', 'about:blank'], {stdio: 'ignore'});
+  '--no-default-browser-check', '--lang=zh-CN', ...(proxyPort ? [`--host-resolver-rules=MAP vb.test:80 127.0.0.1:${proxyPort}`] : []), 'about:blank'], {stdio: 'ignore'});
 let cdp = null;
 function quit(code) {
+  try { proxy && proxy.close(); } catch {}
   try { cdp && cdp.close(); } catch {}
   try { proc.kill(); } catch {}
   setTimeout(() => { try { rmSync(profile, {recursive: true, force: true}); } catch {} ctl.close(); process.exit(code); }, 300);
@@ -65,7 +84,14 @@ const pageTarget = targets.find(t => t.type === 'page');
 cdp = await new Promise((resolve, reject) => { const s = new WebSocket(pageTarget.webSocketDebuggerUrl); s.onopen = () => resolve(s); s.onerror = reject; });
 let cseq = 0;
 const cwait = new Map();
-cdp.onmessage = e => { const m = JSON.parse(e.data); if (m.id && cwait.has(m.id)) { cwait.get(m.id)(m); cwait.delete(m.id); } };
+// Every request and WebSocket the page opens, for the public-mode checks.
+const requests = [];
+cdp.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.id && cwait.has(m.id)) { cwait.get(m.id)(m); cwait.delete(m.id); }
+  else if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
+  else if (m.method === 'Network.webSocketCreated') requests.push(m.params.url);
+};
 const send = (method, params = {}) => new Promise(resolve => { const n = ++cseq; cwait.set(n, resolve); cdp.send(JSON.stringify({id: n, method, params})); });
 // Runs an expression in the page (top-level bindings such as `live` and `Q` are visible).
 async function page(expr) {
@@ -339,6 +365,41 @@ try {
   await page(`el('endSession').click()`);
   await settle();
   await typeBox('');
+
+  // 19. Public access: the page as the tunnel serves it, at http://vb.test/ with no port.
+  if (!hasPublic) console.log('skip public mode (start the instance with --public-host vb.test)');
+  else {
+    await send('Network.enable');
+    const connected = async () => { for (let i = 0; i < 100; i++) { await pause(100); try { if (await page(`typeof link!=='undefined'&&link==='ws'&&!!st`)) return true; } catch {} } return false; };
+    requests.length = 0;
+    await send('Page.navigate', {url: `http://vb.test/#${key}`});
+    expect('public mode: connects over the live channel on /ws', await connected() && await page('PUBLIC&&WS_URL') === 'ws://vb.test/ws');
+    // A phone that once finished the https setup would probe port+2: never over the tunnel.
+    await page(`localStorage.setItem('preferHttps','1')`);
+    await send('Page.reload');
+    up = await connected();
+    await pause(1600);
+    expect('public mode: no https probe, no /pair, no /known', up && !requests.some(u => /\/(pair|known)$/.test(u) || u.includes(':' + (+port + 2)) || u.startsWith('https:')), requests);
+    at = logSize();
+    await typeBox('外网也能输入');
+    await tap('paste');
+    await settle();
+    keys = dryKeys(logSince(at));
+    expect('public mode: text reaches the computer', keys.length === 1 && /^paste "外网也能输入"/.test(keys[0]) && /via=public/.test(logSince(0).slice(-20000)), keys);
+    await page(`el('endSession').click()`);
+    await settle();
+    await typeBox('');
+    expect('public mode: no http/https switch in settings', await page(`(openSettings(true),el('secBtn').closest('.item').hidden&&el('repairBtn').hidden)`));
+    await page('openSettings(false)');
+    // No key: the page asks for the QR code and offers no code entry, and asks the computer nothing.
+    await page(`localStorage.removeItem('key')`);
+    requests.length = 0;
+    await send('Page.reload');
+    await pause(2500);
+    v = await page(`({pair:!el('pairView').hidden,code:el('code').hidden,go:el('pairGo').hidden,lead:document.querySelector('#pairView .lead').textContent,want:S.pairLeadPublic})`);
+    expect('public mode without a key: scan the QR code, no code entry', v.pair && v.code && v.go && v.lead === v.want, JSON.stringify(v));
+    expect('public mode without a key: never asks /known or /pair', !requests.some(u => /\/(pair|known)$/.test(u)), requests);
+  }
 } catch (e) {
   expect('page test ran without errors', false, e.stack || e.message);
 }

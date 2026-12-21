@@ -11,7 +11,7 @@ const host = process.argv[2];
 if (!host) { console.error('usage: node mac/tests/protocol.mjs <lan-ip>:<port>'); process.exit(2); }
 const [ip, port] = host.split(':');
 const key = execSync('defaults read io.github.diegoyleowu.VoiceBridge pair-dryrun').toString().trim();
-const logPath = homedir() + '/Library/Logs/VoiceBridge-dryrun.log';
+const logPath = process.env.VB_LOG || homedir() + '/Library/Logs/VoiceBridge-dryrun.log';   // VB_LOG: an instance started with --log
 const logSize = () => readFileSync(logPath, 'utf8').length;
 const logSince = at => readFileSync(logPath, 'utf8').slice(at);
 const returns = text => (text.match(/^.*DRY .* keys: .*return.*$/gm) || []).length;
